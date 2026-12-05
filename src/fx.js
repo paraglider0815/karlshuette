@@ -109,42 +109,151 @@ export class Fire {
   }
 }
 
-export class Snowfall {
-  constructor(scene, count = 9000) {
-    const R = rng(12);
+// Gemeinsame Shader-Bausteine: Bodenhöhe aus einer Höhenkarte, Wind-Versatz, Wirbel
+const HM_GLSL = `uniform sampler2D uHM; uniform vec2 uHMo; uniform float uHMs;
+  float groundAt(vec2 xz){ return texture2D(uHM, clamp((xz - uHMo) / uHMs, 0.0, 1.0)).r; }`;
+function hmUniforms() { return { uHM: { value: null }, uHMo: { value: new THREE.Vector2(-90, -90) }, uHMs: { value: 180 } }; }
+
+/**
+ * Schneeflocken (auch Schneefegen am Boden): fallen über dem echten Gelände (Höhenkarte), treiben mit dem
+ * aufsummierten Wind, wirbeln je nach Windstärke, verschwinden am Boden und starten oben neu.
+ */
+export class Flakes {
+  constructor(scene, { count = 48000, H = 30, R = 36, size = 62, alpha = 0.85, fall = 1, seed = 12 } = {}) {
+    const rr0 = rng(seed);
     const pos = new Float32Array(count * 3), rr = new Float32Array(count);
-    for (let i = 0; i < count; i++) { pos.set([(R() - 0.5) * 70, R() * 34, (R() - 0.5) * 70], i * 3); rr[i] = R(); }
+    for (let i = 0; i < count; i++) { pos.set([(rr0() - 0.5) * 2 * R, rr0() * H, (rr0() - 0.5) * 2 * R], i * 3); rr[i] = rr0(); }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('aR', new THREE.BufferAttribute(rr, 1));
-    this.u = { uT: { value: 0 }, uC: { value: new THREE.Vector3() }, uL: { value: 1 }, uD: { value: 1 }, uPR: { value: Math.min(2, window.devicePixelRatio) }, uW: { value: new THREE.Vector2() } };
+    this.off = new THREE.Vector2(); this.fallT = 0; this.mul = 1;
+    this.u = { uT: { value: 0 }, uFt: { value: 0 }, uC: { value: new THREE.Vector3() }, uL: { value: 1 }, uD: { value: 1 },
+      uPR: { value: Math.min(2, window.devicePixelRatio) }, uOff: { value: new THREE.Vector2() }, uTurb: { value: 0.5 },
+      uH: { value: H }, uR: { value: R }, uSz: { value: size }, uA: { value: alpha }, ...hmUniforms() };
+    this.fall = fall;
     const m = new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false,
-      vertexShader: `attribute float aR; uniform float uT, uD, uPR; uniform vec3 uC; uniform vec2 uW; varying float vA;
+      vertexShader: `attribute float aR; uniform float uT, uFt, uD, uPR, uTurb, uH, uR, uSz; uniform vec3 uC; uniform vec2 uOff; varying float vA;
+        ${HM_GLSL}
         void main(){
-          vec3 p = position;
           if (aR > uD) { gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 0.0; return; }
-          float sp = 0.9 + aR * 0.7;
-          p.y = mod(p.y - uT * sp, 34.0) - 6.0 + uC.y;
-          p.x += sin(uT * 0.8 + aR * 40.0) * 0.6 + uW.x * uT;
-          p.z += cos(uT * 0.6 + aR * 23.0) * 0.6 + uW.y * uT;
-          p.xz = mod(p.xz - uC.xz + 35.0, 70.0) - 35.0 + uC.xz;
+          float y = mod(position.y - uFt * (0.75 + aR * 0.6), uH);
+          vec2 xz = position.xz + uOff * (0.75 + aR * 0.5)
+            + vec2(sin(uT * 0.8 + aR * 40.0), cos(uT * 0.6 + aR * 23.0)) * (0.4 + 0.5 * uTurb)
+            + vec2(sin(uT * 2.7 + aR * 91.0 + y * 0.7), cos(uT * 2.2 + aR * 57.0 - y * 0.5)) * uTurb * 0.7;
+          xz = mod(xz - uC.xz + uR, 2.0 * uR) - uR + uC.xz;
+          vec3 p = vec3(xz.x, groundAt(xz) + y + 0.05, xz.y);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp(55.0 / -mv.z, 1.0, 7.0) * uPR;
-          vA = clamp(1.0 - (-mv.z - 40.0) / 30.0, 0.0, 1.0);
+          gl_PointSize = clamp(uSz / -mv.z, 1.0, 7.0) * uPR;
+          vA = clamp(1.0 - (-mv.z - uR * 1.1) / (uR * 0.8), 0.0, 1.0) * smoothstep(0.0, 0.4, y) * smoothstep(uH, uH * 0.8, y);
         }`,
-      fragmentShader: `uniform float uL; varying float vA; void main(){ gl_FragColor = vec4(vec3(0.92,0.95,1.0) * uL, 0.85 * vA); }`,
+      fragmentShader: `uniform float uL, uA; varying float vA; void main(){ gl_FragColor = vec4(vec3(0.92,0.95,1.0) * uL, uA * vA); }`,
     });
     this.points = new THREE.Points(g, m);
     this.points.frustumCulled = false;
     scene.add(this.points);
   }
-  update(elapsed, center, light, density, wind) {
-    this.u.uT.value = elapsed; this.u.uC.value.copy(center); this.u.uL.value = light; this.u.uD.value = density;
-    this.u.uW.value.set(wind.x * 0.6, wind.z * 0.6);
-    this.points.visible = density > 0.001;
+  setHeightmap(tex, origin, size) { this.u.uHM.value = tex; this.u.uHMo.value.set(origin[0], origin[1]); this.u.uHMs.value = size; }
+  update(dt, elapsed, center, light, density, wind, { offMul = 1, fallMul = 1 } = {}) {
+    const sp = Math.hypot(wind.x, wind.z);
+    this.off.x += wind.x * dt * offMul; this.off.y += wind.z * dt * offMul;
+    this.off.x %= 4000; this.off.y %= 4000;
+    this.fallT += dt * this.fall * fallMul * (1 + 0.04 * sp);
+    const u = this.u;
+    u.uT.value = elapsed; u.uFt.value = this.fallT; u.uC.value.copy(center); u.uL.value = light; u.uD.value = density;
+    u.uOff.value.copy(this.off); u.uTurb.value = Math.min(2.5, 0.2 + sp * 0.12);
+    this.points.visible = density > 0.001 && !!u.uHM.value;
   }
+}
+
+/** Regen: kurze Schlieren in Fallrichtung (Wind + 9 m/s nach unten). */
+export class Rain {
+  constructor(scene, count = 7000, R = 30, H = 22) {
+    const r0 = rng(77);
+    const pos = new Float32Array(count * 6), rr = new Float32Array(count * 2), end = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const x = (r0() - 0.5) * 2 * R, y = r0() * H, z = (r0() - 0.5) * 2 * R, r = r0();
+      pos.set([x, y, z, x, y, z], i * 6); rr[i * 2] = rr[i * 2 + 1] = r; end[i * 2] = 0; end[i * 2 + 1] = 1;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aR', new THREE.BufferAttribute(rr, 1));
+    g.setAttribute('aE', new THREE.BufferAttribute(end, 1));
+    this.off = new THREE.Vector2(); this.fallT = 0;
+    this.u = { uFt: { value: 0 }, uC: { value: new THREE.Vector3() }, uL: { value: 1 }, uD: { value: 0 }, uOff: { value: new THREE.Vector2() },
+      uW: { value: new THREE.Vector2() }, uH: { value: H }, uR: { value: R }, ...hmUniforms() };
+    const m = new THREE.ShaderMaterial({
+      uniforms: this.u, transparent: true, depthWrite: false,
+      vertexShader: `attribute float aR, aE; uniform float uFt, uD, uH, uR; uniform vec3 uC; uniform vec2 uOff, uW; varying float vA;
+        ${HM_GLSL}
+        void main(){
+          if (aR > uD) { gl_Position = vec4(2.0,2.0,2.0,1.0); return; }
+          float y = mod(position.y - uFt * (0.85 + aR * 0.3), uH);
+          vec2 xz = position.xz + uOff;
+          xz = mod(xz - uC.xz + uR, 2.0 * uR) - uR + uC.xz;
+          vec3 p = vec3(xz.x, groundAt(xz) + y, xz.y);
+          p -= vec3(uW.x, -9.0, uW.y) * 0.045 * aE;          // Schlierenlänge
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          vA = clamp(1.0 - (-mv.z - 20.0) / 15.0, 0.0, 1.0) * (1.0 - 0.6 * aE);
+        }`,
+      fragmentShader: `uniform float uL; varying float vA; void main(){ gl_FragColor = vec4(vec3(0.72,0.78,0.86) * uL, 0.42 * vA); }`,
+    });
+    this.lines = new THREE.LineSegments(g, m);
+    this.lines.frustumCulled = false;
+    scene.add(this.lines);
+  }
+  setHeightmap(tex, origin, size) { this.u.uHM.value = tex; this.u.uHMo.value.set(origin[0], origin[1]); this.u.uHMs.value = size; }
+  update(dt, center, light, density, wind) {
+    this.off.x += wind.x * dt; this.off.y += wind.z * dt; this.off.x %= 4000; this.off.y %= 4000;
+    this.fallT += dt * 9;
+    const u = this.u;
+    u.uFt.value = this.fallT; u.uC.value.copy(center); u.uL.value = light; u.uD.value = density;
+    u.uOff.value.copy(this.off); u.uW.value.set(wind.x, wind.z);
+    this.lines.visible = density > 0.001 && !!u.uHM.value;
+  }
+}
+
+/** Schnee stäubt bei Böen von den Fichten: 8 Wolken zu je 90 Flocken. */
+export class TreePuffs {
+  constructor(scene) {
+    const SL = 8, N = 90, r0 = rng(5);
+    const pos = new Float32Array(SL * N * 3), slot = new Float32Array(SL * N), rr = new Float32Array(SL * N);
+    for (let s = 0; s < SL; s++) for (let i = 0; i < N; i++) {
+      const k = s * N + i, a = r0() * Math.PI * 2, r = Math.sqrt(r0());
+      pos.set([Math.cos(a) * r, (r0() - 0.5) * 1.6, Math.sin(a) * r], k * 3); slot[k] = s; rr[k] = r0();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aS', new THREE.BufferAttribute(slot, 1));
+    g.setAttribute('aR', new THREE.BufferAttribute(rr, 1));
+    this.spawn = Array.from({ length: SL }, () => new THREE.Vector4(0, -999, 0, -99));
+    this.u = { uT: { value: 0 }, uSp: { value: this.spawn }, uW: { value: new THREE.Vector2() }, uL: { value: 1 }, uPR: { value: Math.min(2, window.devicePixelRatio) } };
+    const m = new THREE.ShaderMaterial({
+      uniforms: this.u, transparent: true, depthWrite: false,
+      vertexShader: `attribute float aS, aR; uniform float uT, uPR; uniform vec4 uSp[8]; uniform vec2 uW; varying float vA;
+        void main(){
+          vec4 sp = uSp[int(aS + 0.5)];
+          float age = uT - sp.w;
+          if (age < 0.0 || age > 5.0) { gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 0.0; return; }
+          vec3 p = sp.xyz + position * (0.6 + 2.2 * sqrt(age)) + vec3(uW.x, 0.0, uW.y) * age * 0.35;
+          p.y -= age * age * (0.25 + aR * 0.35) + age * 0.5;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(70.0 / -mv.z, 1.0, 8.0) * uPR;
+          vA = (1.0 - age / 5.0) * smoothstep(0.0, 0.15, age);
+        }`,
+      fragmentShader: `uniform float uL; varying float vA; void main(){ gl_FragColor = vec4(vec3(0.93,0.96,1.0) * uL, 0.75 * vA); }`,
+    });
+    this.points = new THREE.Points(g, m);
+    this.points.frustumCulled = false;
+    scene.add(this.points);
+    this.next = 0;
+  }
+  /** Neue Staubwolke an einer Baumkrone (x, y, z) */
+  puff(t, x, y, z) { const s = this.spawn[this.next]; s.set(x, y, z, t); this.next = (this.next + 1) % this.spawn.length; }
+  update(elapsed, light, wind) { this.u.uT.value = elapsed; this.u.uL.value = light; this.u.uW.value.set(wind.x, wind.z); }
 }
 
 export class Fireflies {

@@ -11,7 +11,7 @@ Baue im Ordner `~/ai/karlshuette/` eine animierte 3D-Voxel-Szene der **Karlshüt
 - **Meine Fotos-Mediathek** (`~/Pictures/Fotos Library.photoslibrary`, nur lesend; `database/Photos.sqlite` mit `?mode=ro` öffnen oder vorher kopieren): Fotos im Umkreis von ~250 m um **48.43655 N, 8.27115 O** (Lage laut OpenStreetMap, way 1147356497, Grundriss ca. 9,0 × 5,4 m, Längsachse ca. 104°). Besuche: Jan. 2024, Jan. 2025, Jan. 2026. Achtung: 800 m westlich (48.4358, 8.2600) liegt die *Blitzhütte* – nicht verwechseln. Fotos per `sips` verkleinern, als Kontaktbögen sichten, als Vorlage nutzen, **nicht** in die Szene einbetten.
 
 ## Technik
-- three.js r170 lokal in `vendor/three.module.min.js` (von unpkg), ES-Module per Import-Map (`three`, `voxel`, `hut`, `world`, `sky`, `fx`, `audio`, `geo`, `geodata`).
+- three.js r170 lokal in `vendor/three.module.min.js` (von unpkg), ES-Module per Import-Map (`three`, `voxel`, `hut`, `world`, `sky`, `fx`, `audio`, `geo`, `geodata`, `outbuildings`, `weather`).
 - Dateien: `index.html`, `src/voxel.js` (Gitter, Farben/Rauschen, Mesher mit Face-Culling + Vertex-AO, Gruppen opak/Glas/Wasser, `snowPass`), `src/hut.js`, `src/world.js`, `src/sky.js`, `src/fx.js`, `src/audio.js`, `src/main.js`.
 - `build.py` erzeugt `dist/karlshuette.html` als **Einzeldatei** (Module als `data:`-URLs in der Import-Map, läuft per Doppelklick offline).
 - Lokaler Test: `python3 -m http.server 8777 --bind 127.0.0.1` (ggf. außerhalb der Sandbox starten).
@@ -51,11 +51,17 @@ Baue im Ordner `~/ai/karlshuette/` eine animierte 3D-Voxel-Szene der **Karlshüt
 - Ein schattenwerfendes Richtungslicht (Sonne, nachts Mond, bläulich ca. 1,25), Hemisphärenlicht, nachts höhere Belichtung (bis 1,45).
 - Hüttenleben: Fensterlicht (3 Punktlichter + Glas-Emission + Laterne) ab Dämmerung bis ca. 0:45 und morgens 6:15–9:30; Lagerfeuer (Voxel-Flammen, Funken, Rauch, flackerndes Licht) im Winter 16:20–22:30, im Sommer 19:50–23:55; Kaminrauch immer; Schneefall (Shader-Punkte); Sommernacht Glühwürmchen am Bach.
 
+## Wetter, Wind, Schnee (`src/weather.js`)
+- Wetterlagen klar / bewölkt / Schnee bzw. Regen / Nebel / Sturm / Gewitter (Sommer) mit weichen Übergängen; Auswahl im Panel (Auto, Klar, Schnee|Regen, Nebel, Sturm, Gewitter) und Statuszeile „Lage · Wind x m/s · Neuschnee y cm · nass“.
+- Wind aus WSW (reale Richtung in Szene gedreht), langsame Richtungsänderung, Böen (Überlagerung + zufällige Stöße). Wirkt auf Bäume (Vertex-Biegung ∝ Höhe², Instanz-Fichten per instanceMatrix, nahe Bäume per Fußpunkt-Attribut), Schnee, Regen, Rauch, Feuer, Wolkenzug und Ton.
+- Schneesimulation: bis 48 000 Flocken über einer Höhenkarte des Geländes, Drift aus aufsummiertem Wind, Wirbel je nach Windstärke, verschwinden am Boden. Neuschnee-Decke wächst bei Schneefall, taut bei Sonne; Shader legt sie fleckig (mit dem Wind wandernde Verwehungen) auf freie Oberseiten – der Mesher liefert pro Oberseite die Himmelssicht (frei / unter Nadeln halb / unter Dach nichts). Schneefegen am Boden ab ca. 6 m/s, Schnee stäubt bei Böen aus Fichtenkronen (mit Plopp-Geräusch).
+- Regen als Schlieren in Fallrichtung, nasse Flächen dunkler; Nebel/Bewölkung über Fog-Dichte, grauen Himmel (Sonne/Mond/Sterne verschwinden), größere, tiefere, dunklere Wolken; Gewitter mit flackernden Blitzen (Himmel, Wolken, Licht) und verzögertem Donner.
+
 ## Kamera & Bedienung
 - Eigene Orbit-Steuerung (Ziehen drehen, Rechtsklick/Shift verschieben, Scrollen/Pinch zoomen, Bodenkollision).
 - **Anflug beim Laden**: Start 90 m entfernt, steil von oben (phi 0,72), 24 s gleichmäßig (logarithmisch) heranzoomen mit leichter Spirale, nahtlos in die Kamerafahrt; Maus/Touch bricht ab, Klicks aufs Bedienfeld nicht.
 - **Kamerafahrt** über Wegpunkte (Catmull-Rom, an jedem Highlight kurz verweilen): Türseite → Holzschopf (+ innen) → Holzpolter → Wegkreuzung mit Brennholzstapeln → über die Lichtung → Dach mit PV → Böschung mit Bächlein → Feuerstelle → Klohäuschen (+ innen) → Hütte → drei Innenansichten mit abgenommenem Dach (Türseite, Küche, Essecke) → Überblick; Bahn gegen Baumstandorte geprüft, startet nach 10 s ohne Eingabe.
-- Panel unten links (Glas-Optik, deutsch): Uhrzeit groß + Tagesphase + Monat (Januar/Juli), Zeit-Regler, Pause (Leertaste), Tempo langsam/normal/schnell (Tag = 480/180/50 s), Winter/Sommer (baut die Welt neu), Schneefall, Kamerafahrt, Ton. Titel oben links „Karlshütte – Holzwald · Bad Rippoldsau-Schapbach · Schwarzwald“, Ladeanzeige. Start: Winter, 15:36.
+- Panel unten links (Glas-Optik, deutsch): Uhrzeit groß + Tagesphase + Monat (Januar/Juli), Zeit-Regler, Pause (Leertaste), Tempo langsam/normal/schnell (Tag = 480/180/50 s), Wetter, Winter/Sommer (baut die Welt neu), Kamerafahrt, Innenraum, Ton. Titel oben links „Karlshütte – Holzwald · Bad Rippoldsau-Schapbach · Schwarzwald“, Ladeanzeige. Start: Winter, 15:36.
 
 ## Klangkulisse (`src/audio.js`, Web Audio, keine Dateien)
 - Start beim ersten Klick/Tastendruck (Hinweis pulsiert bis dahin), Schalter „♪ Ton an/aus“, Kompressor am Ausgang.

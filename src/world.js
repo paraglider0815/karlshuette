@@ -250,6 +250,9 @@ export function buildWorld(season, sites) {
   const S = 0.25;
   const nx = Math.round((BOUNDS.x1 - BOUNDS.x0) / S), nz = Math.round((BOUNDS.z1 - BOUNDS.z0) / S);
   const g = new VoxelGrid({ nx, ny: 168, nz, size: S, ox: BOUNDS.x0, oy: -10, oz: BOUNDS.z0 });
+  // nahe Bäume, Birken, Buchen, Gestrüpp: eigenes Gitter (biegt sich im Wind), Fußpunkte für den Shader
+  const tg = new VoxelGrid({ nx, ny: 168, nz, size: S, ox: BOUNDS.x0, oy: -10, oz: BOUNDS.z0 });
+  const bases = [];
   const top = new Int16Array(nx * nz);
   const info = new Array(nx * nz);
 
@@ -430,8 +433,9 @@ export function buildWorld(season, sites) {
     near.push(s);
     const ix = IX(s.x), iz = IZ(s.z), y = ground(s.x, s.z);
     const TR = rng(Math.floor(s.x * 1000 + s.z * 7));
-    if (s.young) { const H = 8 + Math.floor(TR() * 14); spruce(g, ix, y, iz, H, H * 0.33 + 1, TR, winter); }
-    else { const H = Math.floor((10 + s.s * 9) / S); spruce(g, ix, y, iz, H, Math.min(13, H * 0.2 + 1), TR, winter); }
+    if (s.young) { const H = 8 + Math.floor(TR() * 14); spruce(tg, ix, y, iz, H, H * 0.33 + 1, TR, winter); }
+    else { const H = Math.floor((10 + s.s * 9) / S); spruce(tg, ix, y, iz, H, Math.min(13, H * 0.2 + 1), TR, winter); }
+    bases.push([s.x, s.z, g.wy(y), s.young ? 2 : 5]);
   }
   // Birken & Buchen am Lichtungsrand (Fotos)
   const BT = rng(900);
@@ -442,7 +446,8 @@ export function buildWorld(season, sites) {
     const tr = trackAt(x, z);
     if ((tr && tr.edge < 2.5) || Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 5 || Math.hypot(x - KLO.c[0], z - KLO.c[1]) < 4) continue;
     const TR = rng(950 + i);
-    branchTree(g, IX(x), ground(x, z), IZ(z), Math.floor((8 + TR() * 6) / S), TR, BT() < 0.6 ? 'birch' : 'beech', season);
+    branchTree(tg, IX(x), ground(x, z), IZ(z), Math.floor((8 + TR() * 6) / S), TR, BT() < 0.6 ? 'birch' : 'beech', season);
+    bases.push([x, z, g.wy(ground(x, z)), 6]);
     placed++;
   }
   // Gestrüpp am Rand der Lichtung und an der Böschung
@@ -454,7 +459,8 @@ export function buildWorld(season, sites) {
     const tr = trackAt(x, z);
     if ((tr && tr.edge < 1.2) || Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 4 || Math.hypot(x - KLO.c[0], z - KLO.c[1]) < 3) continue;
     if (Math.abs(x + 2) < 11 && z > -5 && z < 5) continue;
-    branchTree(g, IX(x), ground(x, z), IZ(z), 4 + Math.floor(BR() * 4), BR, 'beech', season, true);
+    branchTree(tg, IX(x), ground(x, z), IZ(z), 4 + Math.floor(BR() * 4), BR, 'beech', season, true);
+    bases.push([x, z, g.wy(ground(x, z)), 2]);
   }
 
   // --- Gräser, Blumen, Lupinen (Sommer) ---
@@ -462,7 +468,7 @@ export function buildWorld(season, sites) {
   for (let iz = 2; iz < nz - 2; iz++)
     for (let ix = 2; ix < nx - 2; ix++) {
       const x = g.wx(ix), z = g.wz(iz), t = T(ix, iz);
-      if (g.get(ix, t + 1, iz)) continue;
+      if (g.get(ix, t + 1, iz) || tg.get(ix, t + 1, iz)) continue;
       const tr = trackAt(x, z);
       if ((tr && tr.edge < 0) || (streamAt(x, z)?.d ?? 9) < 0.9) continue;
       if (Math.abs(x) < 4.5 && Math.abs(z) < 3.2) continue;
@@ -482,15 +488,16 @@ export function buildWorld(season, sites) {
 
   // --- Winter: Schnee auf Objekten, Fußspuren ---
   if (winter) {
-    snowPass(g, {
-      prob: { [K.LEAF]: 0.5, [K.WOOD]: 0.9, [K.ROOF]: 0.95, [K.SOLID]: 0.75, [K.TWIG]: 0.03, [K.ICE]: 0.3 },
-      mask: (x, y, z) => {
-        if (g.get(x, y, z) !== K.WOOD) return true;
-        let n = 0;
-        if (g.get(x + 1, y, z)) n++; if (g.get(x - 1, y, z)) n++; if (g.get(x, y, z + 1)) n++; if (g.get(x, y, z - 1)) n++;
-        return n >= 2;
-      },
-    });
+    for (const G of [g, tg])
+      snowPass(G, {
+        prob: { [K.LEAF]: 0.5, [K.WOOD]: 0.9, [K.ROOF]: 0.95, [K.SOLID]: 0.75, [K.TWIG]: 0.03, [K.ICE]: 0.3 },
+        mask: (x, y, z) => {
+          if (G.get(x, y, z) !== K.WOOD) return true;
+          let n = 0;
+          if (G.get(x + 1, y, z)) n++; if (G.get(x - 1, y, z)) n++; if (G.get(x, y, z + 1)) n++; if (G.get(x, y, z - 1)) n++;
+          return n >= 2;
+        },
+      });
     const door = [0.4, 2.7];
     const paths = [
       [door, [-3, 3.4], [FIRE[0] + 1, FIRE[1] + 1.5]],                                  // zur Feuerstelle
@@ -516,7 +523,7 @@ export function buildWorld(season, sites) {
   }
 
   return {
-    grid: g, near,
+    grid: g, trees: tg, bases, near,
     firePit: [FIRE[0], g.wy(T(IX(FIRE[0]), IZ(FIRE[1])) + 1) + 0.05, FIRE[1]],
     groundAt: (x, z) => g.wy(T(IX(x), IZ(z)) + 1),
   };

@@ -54,6 +54,13 @@ export class Soundscape {
     this.windF = filt('bandpass', 400, 0.6);
     this.windG = gain();
     loop(this.brown).connect(this.windF).connect(this.windG).connect(this.master);
+    // Regen (breites Rauschen) und Sturmheulen (zweites, höheres Windband)
+    this.rainG = gain();
+    loop(this.white).connect(filt('highpass', 500)).connect(filt('lowpass', 6500)).connect(this.rainG).connect(this.master);
+    this.howlF = filt('bandpass', 700, 3);
+    this.howlG = gain();
+    loop(this.brown).connect(this.howlF).connect(this.howlG).connect(this.master);
+    this._loop = loop; this._filt = filt; this._gain = gain;
     this.rustleF = filt('bandpass', 3200, 0.5);
     this.rustleG = gain();
     loop(this.white).connect(filt('highpass', 1800)).connect(this.rustleF).connect(this.rustleG).connect(this.master);
@@ -181,6 +188,22 @@ export class Soundscape {
     return true;
   }
 
+  /** Donner: tiefes Grollen, bei nahem Einschlag mit Krachen. vol 0..1, dist in km */
+  thunder(vol, dist) {
+    if (!this.active) return;
+    const ctx = this.ctx, now = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.brown; src.loop = true;
+    const lp = this._filt('lowpass', 900 / (1 + dist), 0.7), g = this._gain(0);
+    src.connect(lp).connect(g).connect(this.master);
+    const v = Math.min(1, vol) * 0.9, dur = 3.5 + dist * 1.5;
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(v, now + 0.08 + dist * 0.15);
+    g.gain.setTargetAtTime(v * 0.5, now + 0.5, 0.4);
+    g.gain.setTargetAtTime(0, now + 1.2, dur / 3);
+    lp.frequency.setTargetAtTime(120, now + 0.3, 1.2);
+    src.start(now, Math.random() * 2); src.stop(now + dur + 2);
+  }
+
   update(s) {
     if (!this.active) return;
     const ctx = this.ctx, now = ctx.currentTime, T = 0.4;
@@ -190,12 +213,20 @@ export class Soundscape {
     const far = sstep(14, 70, s.camDist);
     const near = 1 - far;
 
-    // Böen
-    if (Math.random() < 0.01) this.gustTarget = rand(0.2, 1);
-    this.gust += (this.gustTarget - this.gust) * 0.02;
+    // Wind aus der Wettersimulation (m/s, Böen), sonst eigene Böen
+    const wx = s.wx || null;
+    if (wx) this.gust = Math.min(1.4, wx.speed / 12);
+    else {
+      if (Math.random() < 0.01) this.gustTarget = rand(0.2, 1);
+      this.gust += (this.gustTarget - this.gust) * 0.02;
+    }
     const windBase = winter ? 0.32 : 0.2;
-    this.windG.gain.setTargetAtTime(windBase * (0.35 + 0.9 * far) * (0.4 + this.gust), now, T);
+    this.windG.gain.setTargetAtTime(windBase * (0.35 + 0.9 * far) * (0.3 + this.gust), now, T);
     this.windF.frequency.setTargetAtTime(220 + this.gust * 380 + far * 120, now, T);
+    const howl = wx ? Math.max(0, wx.speed - 8) / 10 : 0;
+    this.howlG.gain.setTargetAtTime(0.09 * Math.min(1, howl), now, T);
+    this.howlF.frequency.setTargetAtTime(520 + 380 * Math.min(1, howl) + 120 * Math.sin(now * 0.7), now, T);
+    this.rainG.gain.setTargetAtTime(wx && !winter ? 0.22 * wx.precip : 0, now, 1.2);
     this.rustleG.gain.setTargetAtTime((winter ? 0.05 : 0.11) * (0.35 + 0.8 * far) * (0.3 + this.gust), now, T);
     this.rustleF.frequency.setTargetAtTime(2600 + this.gust * 1600, now, T);
 

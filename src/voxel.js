@@ -126,9 +126,10 @@ class Buf {
   grow(nv) {
     const cap = Math.max(nv, this.cap * 2);
     const pos = new Float32Array(cap * 3), nor = new Int8Array(cap * 3), col = new Float32Array(cap * 3);
+    const sky = new Uint8Array(cap);
     const idx = new Uint32Array(cap * 1.5);
-    if (this.cap) { pos.set(this.pos); nor.set(this.nor); col.set(this.col); idx.set(this.idx); }
-    Object.assign(this, { pos, nor, col, idx, cap });
+    if (this.cap) { pos.set(this.pos); nor.set(this.nor); col.set(this.col); idx.set(this.idx); sky.set(this.sky); }
+    Object.assign(this, { pos, nor, col, idx, cap, sky });
   }
   geometry() {
     if (!this.v) return null;
@@ -136,6 +137,7 @@ class Buf {
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.slice(0, this.v * 3), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(this.nor.slice(0, this.v * 3), 3, true));
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, this.v * 3), 3));
+    g.setAttribute('aSky', new THREE.BufferAttribute(this.sky.slice(0, this.v), 1, true));   // Himmel über der Fläche (Schnee/Nässe)
     g.setIndex(new THREE.BufferAttribute(this.idx.slice(0, this.i), 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
@@ -147,10 +149,25 @@ class Buf {
  * Erzeugt Geometrien (opak, Glas, Wasser) aus einem Gitter.
  * Unterhalb des Gitters gilt alles als gefüllt; Seiten/oben als leer.
  */
-export function meshGrid(grid, { offset = [0, 0, 0] } = {}) {
+export function meshGrid(grid, { offset = [0, 0, 0], occluders = [] } = {}) {
   const { nx, ny, nz, size, kind, col } = grid;
   const ox = grid.ox + offset[0], oy = grid.oy + offset[1], oz = grid.oz + offset[2];
   const sxz = nx * nz;
+  // Himmelssicht einer Oberseite: 255 frei, 120 unter Laub/Nadeln, 0 unter festem Material
+  // (occluders: weitere Gitter gleicher Größe, z. B. das abnehmbare Dach)
+  const kinds = [kind, ...occluders.map((o) => o.kind)];
+  const skyOf = (x, y, z) => {
+    let soft = false;
+    for (let yy = y + 1; yy < ny; yy++) {
+      const j = x + nx * z + sxz * yy;
+      for (const kk of kinds) {
+        const q = kk[j];
+        if (!q || q === K.WATER) continue;
+        if (q === K.LEAF || q === K.TWIG) soft = true; else return 0;
+      }
+    }
+    return soft ? 120 : 255;
+  };
   const bufs = [new Buf(), new Buf(), new Buf()];
   const occ = (x, y, z) => {
     if (y < 0) return 1;
@@ -189,6 +206,7 @@ export function meshGrid(grid, { offset = [0, 0, 0] } = {}) {
           if (B.v + 4 > B.cap || B.i + 6 > B.idx.length) B.grow(B.v + 4096);
           const px = x + (n[0] > 0 ? 1 : 0), py = y + (n[1] > 0 ? 1 : 0), pz = z + (n[2] > 0 ? 1 : 0);
           const base = B.v;
+          const skyV = f === 2 ? skyOf(x, y, z) : 0;
           // Wasseroberfläche etwas absenken
           const drop = k === K.WATER && f === 2 ? -0.3 : 0;
           for (let cI = 0; cI < 4; cI++) {
@@ -201,6 +219,7 @@ export function meshGrid(grid, { offset = [0, 0, 0] } = {}) {
             B.nor[p3] = n[0] * 127; B.nor[p3 + 1] = n[1] * 127; B.nor[p3 + 2] = n[2] * 127;
             const l = AO[ao[cI]];
             B.col[p3] = r * l; B.col[p3 + 1] = g * l; B.col[p3 + 2] = b * l;
+            B.sky[B.v] = skyV;
             B.v++;
           }
           const I = B.idx;

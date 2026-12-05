@@ -4,7 +4,8 @@ import { buildHut } from 'hut';
 import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO } from 'world';
 import { buildShed, buildKlo } from 'outbuildings';
 import { Sky, celestial } from 'sky';
-import { Smoke, Fire, Snowfall, Fireflies } from 'fx';
+import { Smoke, Fire, Flakes, Rain, TreePuffs, Fireflies } from 'fx';
+import { Weather, weatherize, LABEL } from 'weather';
 import { Soundscape } from 'audio';
 
 // ---------- Renderer / Szene ----------
@@ -34,7 +35,10 @@ scene.add(key, key.target);
 const sky = new Sky(scene);
 
 // ---------- Materialien ----------
-const matOpaque = new THREE.MeshLambertMaterial({ vertexColors: true });
+const matOpaque = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }));
+const matTreeInst = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'inst');   // Fichten per Instancing, biegen sich
+const matTreeNear = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'attr');   // nahe Bäume (Fußpunkt als Attribut)
+const weather = new Weather();
 const matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffa24c, emissiveIntensity: 0 });
 matGlass.onBeforeCompile = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace(
@@ -182,7 +186,7 @@ function updateCamera(dt, elapsed) {
 
 // ---------- Zustand ----------
 const state = {
-  hours: 15.6, season: 'winter', paused: false, dayLen: 180, snow: true, tour: true,
+  hours: 15.6, season: 'winter', paused: false, dayLen: 180, tour: true,
   glow: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
   inside: false, cut: 0, tourT: 0,
 };
@@ -203,13 +207,13 @@ if (qs.has('view')) {
 }
 
 // ---------- Welt aufbauen ----------
-let worldGroup = null, fx = null, roofGroup = null;
+let worldGroup = null, fx = null, roofGroup = null, hmTex = null, puffSites = [];
 const loading = document.getElementById('loading');
 const loadMsg = document.getElementById('loadmsg');
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-function addGeo(group, res, { cast = true, receive = true } = {}) {
-  if (res.opaque) { const m = new THREE.Mesh(res.opaque, matOpaque); m.castShadow = cast; m.receiveShadow = receive; group.add(m); }
+function addGeo(group, res, { cast = true, receive = true, mat = matOpaque } = {}) {
+  if (res.opaque) { const m = new THREE.Mesh(res.opaque, mat); m.castShadow = cast; m.receiveShadow = receive; group.add(m); }
   if (res.glass) { const m = new THREE.Mesh(res.glass, matGlass); m.receiveShadow = receive; group.add(m); }
   if (res.water) { const m = new THREE.Mesh(res.water, matWater); m.receiveShadow = true; group.add(m); }
 }
@@ -223,7 +227,7 @@ async function build(season) {
 
   await step('Karlshütte zimmern …');
   const hut = buildHut(season);
-  addGeo(group, meshGrid(hut.grid));
+  addGeo(group, meshGrid(hut.grid, { occluders: [hut.roof] }));
   roofGroup = new THREE.Group();
   addGeo(roofGroup, meshGrid(hut.roof));
   group.add(roofGroup);
@@ -233,11 +237,31 @@ async function build(season) {
   window.__sites = sites; window.__h = (x, z) => heightAt(x, z);
   const world = buildWorld(season, sites);
   for (const b of [buildShed(season, SHED.c, world.groundAt), buildKlo(season, KLO.c, world.groundAt)]) {
-    addGeo(group, meshGrid(b.grid));
+    addGeo(group, meshGrid(b.grid, { occluders: [b.roof] }));
     addGeo(roofGroup, meshGrid(b.roof));
   }
   await step('Voxel verbinden …');
-  addGeo(group, meshGrid(world.grid));
+  addGeo(group, meshGrid(world.grid, { occluders: [world.trees] }));
+  // nahe Bäume: jedem Eckpunkt den Fußpunkt des nächsten Baums mitgeben (für die Windbiegung)
+  {
+    const res = meshGrid(world.trees);
+    if (res.opaque) {
+      const pos = res.opaque.attributes.position.array, n = pos.length / 3, base = new Float32Array(n);
+      const cell = new Map();
+      for (const b of world.bases) { const k = Math.floor(b[0] / 4) * 4096 + Math.floor(b[1] / 4); (cell.get(k) || cell.set(k, []).get(k)).push(b); }
+      for (let v = 0; v < n; v++) {
+        const x = pos[v * 3], z = pos[v * 3 + 2];
+        let best = null, bd = 1e9;
+        for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
+          const list = cell.get((Math.floor(x / 4) + a) * 4096 + Math.floor(z / 4) + c);
+          if (list) for (const b of list) { const d = (b[0] - x) ** 2 + (b[1] - z) ** 2; if (d < bd) { bd = d; best = b; } }
+        }
+        base[v] = best ? best[2] : pos[v * 3 + 1] - 1;
+      }
+      res.opaque.setAttribute('aBase', new THREE.BufferAttribute(base, 1));
+      addGeo(group, res, { mat: matTreeNear });
+    }
+  }
   const tWorld = performance.now();
 
   await step('Fernwald pflanzen …');
@@ -245,6 +269,15 @@ async function build(season) {
   addGeo(group, meshGrid(far.grid), { cast: false, receive: true });
 
   heightAt = (x, z) => (inInner(x, z, 0.5) ? world.groundAt(x, z) : far.heightAt(x, z));
+
+  // Höhenkarte für Schnee/Regen (1,5 m Raster, ±90 m)
+  {
+    const N = 120, hm = new Float32Array(N * N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) hm[j * N + i] = heightAt(-90 + (i + 0.5) * 1.5, -90 + (j + 0.5) * 1.5);
+    if (hmTex) hmTex.dispose();
+    hmTex = new THREE.DataTexture(hm, N, N, THREE.RedFormat, THREE.FloatType);
+    hmTex.magFilter = hmTex.minFilter = THREE.LinearFilter; hmTex.needsUpdate = true;
+  }
 
   await step('Horizont auffalten …');
   addGeo(group, meshGrid(buildHorizon(season).grid), { cast: false, receive: false });
@@ -271,7 +304,7 @@ async function build(season) {
       const list = buckets[li][v];
       if (!list.length) continue;
       const geo = meshGrid(treeVariant(v, L.voxel, season).grid).opaque;
-      const im = new THREE.InstancedMesh(geo, matOpaque, list.length);
+      const im = new THREE.InstancedMesh(geo, matTreeInst, list.length);
       list.forEach((s, i) => {
         const sc = s.young ? 0.35 + s.s * 0.2 : 0.72 + s.s * 0.5;
         q.setFromAxisAngle(up, s.rot * Math.PI / 2);
@@ -284,6 +317,8 @@ async function build(season) {
       treeCount += list.length;
     }
   });
+
+  puffSites = sites.filter((s) => !s.young && s.d < 60).map((s) => [s.x, heightAt(s.x, s.z), s.z, 10 + s.s * 9]);
 
   // Alte Welt entsorgen
   if (worldGroup) {
@@ -298,7 +333,10 @@ async function build(season) {
     fx = {
       smoke: new Smoke(scene, hut.anchors.chimney),
       fire: new Fire(scene, world.firePit),
-      snow: new Snowfall(scene),
+      snow: new Flakes(scene),
+      drift: new Flakes(scene, { count: 6000, H: 1.6, R: 26, size: 40, alpha: 0.55, fall: 0.25, seed: 31 }),
+      rain: new Rain(scene),
+      puffs: new TreePuffs(scene),
       flies: new Fireflies(scene),
       windows: hut.anchors.windowLights.map((p) => {
         const l = new THREE.PointLight(0xffa04a, 0, 8, 1.7);
@@ -312,6 +350,7 @@ async function build(season) {
     };
   }
   state.firePos = world.firePit;
+  for (const f of [fx.snow, fx.drift, fx.rain]) f.setHeightmap(hmTex, [-90, -90], 180);
   buildTour();
   console.info(`[karlshuette] Welt gebaut (${season}) in ${(performance.now() - t0).toFixed(0)} ms, Detailwelt ${(tWorld - t0).toFixed(0)} ms, ${treeCount} Instanz-Bäume, ${world.near.length} Detail-Bäume`);
   state.season = season;
@@ -321,7 +360,7 @@ async function build(season) {
 }
 
 // ---------- Tageslauf ----------
-const wind = new THREE.Vector3(0.35, 0, 0.12);
+const windFx = new THREE.Vector3(), _flashCol = new THREE.Color(0xdfe6ff), _grey = new THREE.Color();
 function phaseName(h, alt) {
   if (alt < -6) return h > 12 ? 'Nacht' : h < 3 ? 'Nacht' : 'vor Tagesanbruch';
   if (alt < 0) return h < 12 ? 'Morgendämmerung' : 'Abenddämmerung';
@@ -335,7 +374,7 @@ const fmt = (h) => { const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 60
 
 const ui = {
   clock: document.getElementById('clock'), phase: document.getElementById('phase'), slider: document.getElementById('time'),
-  play: document.getElementById('play'), month: document.getElementById('month'),
+  play: document.getElementById('play'), month: document.getElementById('month'), wx: document.getElementById('wx'),
 };
 function inRange(h, a, b) { return a <= b ? h >= a && h < b : h >= a || h < b; }
 
@@ -353,11 +392,15 @@ function loop() {
   const winter = state.season === 'winter';
 
   updateCamera(dt, elapsed);
+  const W = weather.cur;
+  Object.assign(sky.weather, { cloud: W.cloud, dark: W.dark, fog: W.fog, wind: W.wind, flash: weather.flash });
   const { sun, moon, at } = sky.update(h, state.season, dt, elapsed, camera.position);
+  weather.update(state.building ? 0 : dt, state.season, sun.alt);
+  const wind = windFx.copy(weather.wind).multiplyScalar(0.12);   // für Rauch und Feuer (gedämpft)
 
   // Licht
-  const sunI = 3.1 * smoothstep(-1.2, 7, sun.alt);
-  const moonI = 1.25 * (1 - smoothstep(-7, -1.5, sun.alt)) * smoothstep(-3, 12, moon.alt);
+  const sunI = 3.1 * smoothstep(-1.2, 7, sun.alt) * (1 - 0.82 * smoothstep(0.3, 1, W.cloud));
+  const moonI = 1.25 * (1 - smoothstep(-7, -1.5, sun.alt)) * smoothstep(-3, 12, moon.alt) * (1 - 0.85 * smoothstep(0.3, 1, W.cloud));
   const useSun = sun.alt > -1.6;
   const dir = useSun ? sun.dir : moon.dir;
   key.position.copy(orbit.target).addScaledVector(dir, 120);
@@ -367,9 +410,12 @@ function loop() {
   key.castShadow = key.intensity > 0.02;
   hemi.color.copy(at.hemi);
   hemi.groundColor.copy(at.hemi).multiplyScalar(winter ? 0.75 : 0.45);
-  hemi.intensity = at.hemiI;
+  hemi.intensity = at.hemiI * (1 - 0.35 * W.dark) * (1 + 0.25 * W.cloud) + weather.flash * 4;
+  if (weather.flash > 0.01) hemi.color.lerp(_flashCol, Math.min(1, weather.flash));
   scene.fog.color.copy(at.hor).lerp(at.zen, 0.15);
-  scene.fog.density = lerp(0.0026, 0.0042, 1 - smoothstep(-8, 8, sun.alt));
+  const fogGrey = (scene.fog.color.r + scene.fog.color.g + scene.fog.color.b) / 3;
+  scene.fog.color.lerp(_grey.setScalar(fogGrey * (1 - 0.3 * W.dark)), Math.min(1, W.cloud * 0.7 + W.fog * 0.3));
+  scene.fog.density = lerp(0.0026, 0.0042, 1 - smoothstep(-8, 8, sun.alt)) * (1 + 9 * W.fog + 2.5 * W.precip);
   renderer.toneMappingExposure = lerp(1.45, 1.0, smoothstep(-10, 2, sun.alt));
 
   // Hüttenleben: Licht an, Ofen, Lagerfeuer
@@ -389,19 +435,30 @@ function loop() {
     fx.fire.update(dt, fireOn, elapsed, wind);
     const smokeRate = (winter ? 3 : 1.2) + state.glow * 3 + (inRange(h, 6.5, 9) ? 2 : 0);
     fx.smoke.update(dt, smokeRate, wind);
-    const snowDensity = winter && state.snow ? 0.35 + 0.3 * Math.sin(elapsed * 0.05) : 0;
-    fx.snow.update(elapsed, orbit.target, clamp(at.hemiI * 0.9 + sunI * 0.08, 0.25, 1.2), snowDensity, wind);
+    // Niederschlag und Wind
+    const pLight = clamp(at.hemiI * 0.9 + sunI * 0.08, 0.25, 1.2) + weather.flash;
+    fx.snow.update(dt, elapsed, orbit.target, pLight, winter ? W.precip : 0, weather.wind, { offMul: 0.9 });
+    const driftD = winter ? smoothstep(6, 13, weather.speed) * (0.4 + 0.6 * W.precip + 0.3 * weather.snow) : 0;
+    fx.drift.update(dt, elapsed, orbit.target, pLight, driftD, weather.wind, { offMul: 1.5 });
+    fx.rain.update(dt, orbit.target, pLight, winter ? 0 : W.precip, weather.wind);
+    fx.puffs.update(elapsed, pLight, weather.wind);
+    if (winter && weather.boost > 0.5 && weather.speed > 5 && puffSites.length && Math.random() < dt * 3) {
+      const t = puffSites[Math.floor(Math.random() * puffSites.length)];
+      fx.puffs.puff(elapsed, t[0] + (Math.random() - 0.5) * 2, t[1] + t[3] * (0.45 + Math.random() * 0.4), t[2] + (Math.random() - 0.5) * 2);
+      if (sound.active && camera.position.distanceTo(_v.set(t[0], t[1], t[2])) < 30 && Math.random() < 0.4) sound.bird('snowplop', 0.12);
+    }
     fx.flies.update(elapsed, !winter ? 1 - smoothstep(-6, -1, sun.alt) : 0);
   }
-  wind.x = 0.35 + 0.15 * Math.sin(elapsed * 0.13);
-  wind.z = 0.12 + 0.1 * Math.sin(elapsed * 0.07);
   matWater.emissiveIntensity = 0.04 + 0.03 * Math.sin(elapsed * 2.3);
 
   // Klang
   if (fx) sound.update({
     dt, season: state.season, hours: h, sunAlt: sun.alt, camera, camPos: camera.position,
     camDist: camera.position.distanceTo(HUT_CENTER), firePos: state.firePos, fireLevel: fx.fire.level,
+    wx: { speed: weather.speed, precip: W.precip },
   });
+  ui.wx.textContent = `${weather.label(state.season)}${weather.mode === 'auto' ? ' (auto)' : ''} · Wind ${weather.speed.toFixed(0)} m/s`
+    + (weather.snow > 0.05 ? ` · Neuschnee ${Math.round(weather.snow * 20)} cm` : '') + (weather.wet > 0.15 ? ' · nass' : '');
 
   // UI
   ui.clock.textContent = fmt(h);
@@ -422,7 +479,7 @@ document.querySelectorAll('#season button').forEach((b) => b.addEventListener('c
   if (state.building || b.dataset.v === state.season) return;
   document.querySelectorAll('#season button').forEach((x) => x.classList.toggle('on', x === b));
   ui.month.textContent = b.dataset.v === 'winter' ? 'Januar' : 'Juli';
-  document.getElementById('snow').disabled = b.dataset.v !== 'winter';
+  syncWeatherUi(b.dataset.v);
   await build(b.dataset.v);
 }));
 const toggle = (id, keyName) => {
@@ -430,7 +487,20 @@ const toggle = (id, keyName) => {
   el.addEventListener('click', () => { state[keyName] = !state[keyName]; el.classList.toggle('on', state[keyName]); });
   el.classList.toggle('on', state[keyName]);
 };
-toggle('snow', 'snow');
+// Wetter
+const wxBtns = document.querySelectorAll('#weather button');
+function syncWeatherUi(season) {
+  wxBtns.forEach((x) => {
+    if (x.dataset.w === 'nieder') x.textContent = season === 'winter' ? 'Schnee' : 'Regen';
+    if (x.dataset.w === 'gewitter') x.style.display = season === 'winter' ? 'none' : '';
+    x.classList.toggle('on', x.dataset.w === weather.mode);
+  });
+  if (season === 'winter' && weather.mode === 'gewitter') weather.set('sturm');
+}
+wxBtns.forEach((b) => b.addEventListener('click', () => { weather.set(b.dataset.w); syncWeatherUi(state.season); }));
+if (qs.has('weather')) weather.set(qs.get('weather'), true);
+weather.onThunder = (vol, dist) => sound.thunder(vol, dist);
+window.__weather = weather;
 // Ton: Browser erlauben Audio erst nach einer Nutzeraktion
 const soundBtn = document.getElementById('sound'), soundCta = document.getElementById('soundcta');
 const syncSound = () => {
@@ -533,7 +603,7 @@ window.__sound = sound;
 // Start
 document.querySelectorAll('#season button').forEach((x) => x.classList.toggle('on', x.dataset.v === state.season));
 ui.month.textContent = state.season === 'winter' ? 'Januar' : 'Juli';
-document.getElementById('snow').disabled = state.season !== 'winter';
+syncWeatherUi(state.season);
 if (state.paused) { ui.play.textContent = '▶'; }
 build(state.season).then(() => { clock.getDelta(); });
 loop();

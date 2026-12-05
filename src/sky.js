@@ -61,13 +61,15 @@ export class Sky {
       uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
       uSunCol: { value: new THREE.Color() }, uSunVis: { value: 1 }, uMoonVis: { value: 0 }, uGlow: { value: 1 },
+      uOver: { value: 0 }, uDark: { value: 0 }, uFlash: { value: 0 },
     };
+    this.weather = { cloud: 0, dark: 0, fog: 0, flash: 0 };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: `
         varying vec3 vDir;
-        uniform vec3 uZen, uHor, uSunDir, uMoonDir, uSunCol; uniform float uSunVis, uMoonVis, uGlow;
+        uniform vec3 uZen, uHor, uSunDir, uMoonDir, uSunCol; uniform float uSunVis, uMoonVis, uGlow, uOver, uDark, uFlash;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
         void main(){
           vec3 d = normalize(vDir);
@@ -86,6 +88,11 @@ export class Sky {
             col += vec3(0.88,0.9,0.96) * (1.0 - crater) * smoothstep(0.99962, 0.99972, md) * 1.6 * uMoonVis;
           }
           col += vec3(0.32,0.38,0.55) * pow(max(md,0.0), 160.0) * 0.6 * uMoonVis;
+          // Bedeckter Himmel: grau, Sonne/Mond verschwinden, zum Horizont heller; Blitz hellt alles auf
+          float lum = dot(mix(uHor, uZen, 0.35), vec3(0.3, 0.55, 0.15));
+          vec3 over = vec3(lum) * vec3(0.93, 0.96, 1.02) * (1.0 - 0.55 * uDark) * (1.0 + 0.25 * (1.0 - t));
+          col = mix(col, over, uOver);
+          col += vec3(0.72, 0.78, 1.0) * uFlash * (0.6 + 0.4 * t);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -157,17 +164,22 @@ export class Sky {
     this.dome.position.copy(camPos);
     this.starPivot.position.copy(camPos);
     this.starPivot.quaternion.setFromAxisAngle(this.polar, (hours / 24) * Math.PI * 2);
-    this.starU.uI.value = at.stars;
+    const W = this.weather;
+    u.uOver.value = smoothstep(0.35, 1.0, W.cloud) * 0.95 + W.fog * 0.3;
+    u.uDark.value = W.dark; u.uFlash.value = W.flash;
+    this.starU.uI.value = at.stars * (1 - smoothstep(0.3, 0.8, W.cloud));
     this.starU.uT.value = elapsed;
     // Wolken treiben
-    this.cloudShift += dt * 2.2;
+    this.cloudShift += dt * (2.2 + (W.wind || 0) * 1.6);
     const m = new THREE.Matrix4();
+    const grow = 1 + 1.6 * W.cloud, low = 35 * W.cloud;
     this.cloudData.forEach((b, i) => {
       const x = ((b[0] + this.cloudShift + 400) % 800) - 400;
-      m.makeScale(b[3], b[4], b[5]); m.setPosition(x + camPos.x, b[1], b[2] + camPos.z); this.clouds.setMatrixAt(i, m);
+      m.makeScale(b[3] * grow, b[4] * (1 + W.cloud), b[5] * grow); m.setPosition(x + camPos.x, b[1] - low, b[2] + camPos.z); this.clouds.setMatrixAt(i, m);
     });
     this.clouds.instanceMatrix.needsUpdate = true;
-    this.clouds.material.opacity = 0.35 + 0.5 * smoothstep(-10, 5, sun.alt);
+    this.clouds.material.opacity = (0.35 + 0.5 * smoothstep(-10, 5, sun.alt)) * (0.85 + 0.15 * W.cloud);
+    this.clouds.material.color.setScalar(1 - 0.55 * W.dark).lerp(new THREE.Color(0xdde4ff), W.flash);
     return { sun, moon, at };
   }
 }
