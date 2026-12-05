@@ -1,0 +1,647 @@
+// Umgebung der Karlshütte nach echten Geodaten:
+//   Gelände: EU-DEM 25 m (OpenTopoData), Wege/Bäche/Felsen/Gebäude: OpenStreetMap,
+//   Lichtung und Details: Satellitenbild (Google Maps) und eigene Fotos.
+// Szenen-Koordinaten: Hütte im Ursprung, +z = Türseite (real NNO), -x = Tisch-Giebel (real OSO, talabwärts).
+import {
+  VoxelGrid, K, hash3, rng, noise2, fbm2, clamp, lerp, smoothstep, shade, mixc, vary, snowPass,
+} from 'voxel';
+import { GEO, demAt, LineIndex } from 'geo';
+
+// Detailbereich (Voxel 0,25 m): reicht vom Klohäuschen bis zur Wegkreuzung am Schnepfenmoosweg
+export const BOUNDS = { x0: -36, x1: 46, z0: -30, z1: 34 };
+export const inInner = (x, z, m = 0) => x > BOUNDS.x0 + m && x < BOUNDS.x1 - m && z > BOUNDS.z0 + m && z < BOUNDS.z1 - m;
+export const NEAR_TREE_R = 30;
+export const FAR = 180;          // Fernbereich (1 m) ±180 m
+export const HORIZON = 720;      // Horizont (6 m) ±720 m
+
+// ---------- Linien aus OSM (+ kleiner Graben neben der Feuerstelle, siehe Fotos) ----------
+// Bächlein am Fuß der Böschung: läuft immer entlang der Böschung hinter der Hütte (talwärts Richtung Tisch-Giebel)
+const DITCH = { name: 'Böschungsbach', small: true, culvert: false,
+  pts: [[46, -6.6], [30, -6.2], [18, -5.9], [9, -5.4], [2, -5.3], [-6, -5.5], [-13, -5.9], [-20, -6.4], [-28, -6.9], [-37, -7.4]] };
+const STREAMS = [...GEO.streams, DITCH];
+const tracks = new LineIndex(GEO.tracks, { cell: 8, pad: 12 });
+const streams = new LineIndex(STREAMS, { cell: 8, pad: 6 });
+const cliffs = new LineIndex(GEO.cliffs.map((pts) => ({ pts })), { cell: 8, pad: 6 });
+
+const SHED = GEO.buildings.find((b) => b.size[0] > 4) || { c: [13.7, 11.2], rot: Math.PI, size: [6.3, 5] };
+const KLO = GEO.buildings.find((b) => b.size[0] <= 4) || { c: [-31.3, 1.2], rot: 0, size: [3, 2.4] };
+const LOGS = { x0: 24, x1: 32, z: 10.6 };     // Holzpolter am Erdweg Richtung Wegkreuzung (Foto-GPS)
+const FIRE = [-7.8, 0.8];
+
+export function trackAt(x, z) {
+  const t = tracks.nearest(x, z);
+  if (!t) return null;
+  return { ...t, edge: t.d - t.line.w / 2 };
+}
+export function streamAt(x, z) { return streams.nearest(x, z); }
+/** Nächster Wasserpunkt (für die Geräuschkulisse). */
+export function nearestWater(x, z) {
+  let best = null;
+  for (const s of STREAMS) {
+    const p = s.pts;
+    for (let i = 0; i < p.length - 1; i++) {
+      const dx = p[i + 1][0] - p[i][0], dz = p[i + 1][1] - p[i][1];
+      const t = clamp(((x - p[i][0]) * dx + (z - p[i][1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const px = p[i][0] + dx * t, pz = p[i][1] + dz * t, d = Math.hypot(x - px, z - pz);
+      if (!best || d < best.d) best = { d, px, pz, small: !!s.small };
+    }
+  }
+  return best;
+}
+
+// ---------- Lichtung (nach Satellitenbild) ----------
+const ell = (x, z, cx, cz, rx, rz) => ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2;
+function capsule(x, z, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
+/** 0 = Wald, 1 = offene Lichtung */
+export function openness(x, z) {
+  let o = 0;
+  o = Math.max(o, 1 - smoothstep(0.75, 1.1, ell(x, z, -5, 2.5, 21, 10)));            // um die Hütte
+  o = Math.max(o, 1 - smoothstep(5.5, 8, capsule(x, z, -35, 4.5, 26, 7.5)));           // entlang des Erdwegs
+  o = Math.max(o, 1 - smoothstep(0.75, 1.1, ell(x, z, 19, 10, 11, 8)));               // Wiese beim Schopf
+  o = Math.max(o, 1 - smoothstep(4.5, 6.5, Math.hypot(x - KLO.c[0], z - KLO.c[1])));
+  return o;
+}
+
+// ---------- Gelände ----------
+const PAD = { x0: -12.5, x1: 9.5, z0: -4.5, z1: 4.6 };
+export function terrainH(x, z, detail = 1) {
+  const base = demAt(x, z);
+  let h = base + (fbm2(x * 0.09, z * 0.09, 3, 11) - 0.5) * 1.1 * detail;
+  // Böschung: die Hütte ist in den Hang gesetzt, dahinter steigt es steil an (Fotos)
+  const along = 1 - smoothstep(13, 22, Math.abs(x + 2));
+  h += 2.6 * smoothstep(-4.5, -9.5, z) * (1 - smoothstep(-15, -26, z)) * along;
+  // Wege folgen dem geglätteten Gelände
+  const t = tracks.nearest(x, z);
+  if (t) {
+    const e = t.d - t.line.w / 2;
+    const m = 1 - smoothstep(0.1, 2.4, e);
+    if (m > 0) h = lerp(h, demAt(t.px, t.pz) - 0.08 - 0.02 * Math.max(0, t.d - 0.3), m);
+  }
+  // Hüttenplatz eben
+  const dx = Math.max(PAD.x0 - x, x - PAD.x1, 0), dz = Math.max(PAD.z0 - z, z - PAD.z1, 0);
+  h = lerp(h, 0, 1 - smoothstep(0, 3.2, Math.hypot(dx, dz)));
+  // Bäche (nicht unter Durchlässen/Wegen)
+  const s = streams.nearest(x, z);
+  if (s && !s.line.culvert && !(t && t.d - t.line.w / 2 < 0.8)) {
+    const w = s.line.small ? 0.35 : 0.7;
+    if (s.d < w) h -= s.line.small ? 0.3 : 0.55;
+    else h -= (s.line.small ? 0.12 : 0.25) * (1 - smoothstep(w, w * 2.4, s.d));
+  }
+  return h;
+}
+
+// Bäume dürfen hier nicht stehen
+function treeBlocked(x, z) {
+  if (openness(x, z) > 0.35) return true;
+  const t = tracks.nearest(x, z);
+  if (t && t.d < t.line.w / 2 + (t.line.grade === 'path' ? 0.8 : 2.4)) return true;
+  const s = streams.nearest(x, z);
+  if (s && s.d < 1.3) return true;
+  if (Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 5.5) return true;
+  if (x > LOGS.x0 - 2 && x < LOGS.x1 + 2 && Math.abs(z - LOGS.z) < 2.5) return true;
+  return false;
+}
+
+// Baum-Standorte für die ganze Welt (deterministisch)
+export function treeSites() {
+  const R = rng(4242);
+  const sites = [];
+  const cell = 3.6;
+  for (let gx = -FAR + 2; gx < FAR - 2; gx += cell)
+    for (let gz = -FAR + 2; gz < FAR - 2; gz += cell) {
+      const x = gx + R() * cell, z = gz + R() * cell;
+      const d = Math.hypot(x + 3, z - 2);
+      let dens = 0.66 + 0.45 * (fbm2(x * 0.03, z * 0.03, 2, 21) - 0.5) * 2;
+      const r = R();
+      if (r > dens) continue;
+      if (treeBlocked(x, z)) continue;
+      const edge = openness(x, z) > 0.05 || (tracks.nearest(x, z)?.d ?? 99) < 7;
+      sites.push({ x, z, d, s: 0.55 + 0.45 * R(), rot: Math.floor(R() * 4), v: Math.floor(R() * 6), young: (d < 32 || edge) && R() < 0.22 });
+    }
+  return sites;
+}
+
+// ---------- Fichte (in Voxeleinheiten eines Gitters) ----------
+export function spruce(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
+  const trunkW = Rv > 9 ? 1 : 0;
+  for (let y = 0; y < Hv * 0.93; y++)
+    for (let dx = -trunkW; dx <= trunkW; dx++)
+      for (let dz = -trunkW; dz <= trunkW; dz++)
+        g.set(cx + dx, by + y, cz + dz, K.WOOD, vary(0x4a3a2f, 0.1, hash3(cx + dx, y, cz + dz)));
+  const crownBase = Math.max(1, Math.floor(Hv * (0.1 + R() * 0.14)));
+  const period = Math.max(2, Math.round(Hv / 13));
+  const sect = [];
+  for (let w = 0; w < 64; w++) { const a = []; for (let s = 0; s < 8; s++) a.push(0.72 + R() * 0.42); sect.push(a); }
+  const tint = R();
+  const base = mixc(0x21412b, 0x2c4a2a, tint), tip = mixc(0x355d38, 0x3f6134, tint);
+  for (let y = crownBase; y <= Hv; y++) {
+    const t = (y - crownBase) / (Hv - crownBase);
+    const Rl = Rv * Math.pow(1 - t, 1.02);
+    const ph = (y - crownBase) % period, wi = Math.floor((y - crownBase) / period) % 64;
+    const Rr = Rl * (1 - 0.48 * (ph / period)) + 0.55;
+    const Ri = Math.ceil(Rr);
+    for (let dx = -Ri; dx <= Ri; dx++)
+      for (let dz = -Ri; dz <= Ri; dz++) {
+        const d = Math.hypot(dx, dz);
+        if (d > Rr) continue;
+        const s = Math.floor(((Math.atan2(dz, dx) + Math.PI) / (Math.PI * 2)) * 8) % 8;
+        if (d > 1.2 && d > Rr * sect[wi][s]) continue;
+        const outer = d > Rr - 1.6;
+        if (outer && hash3(cx + dx, by + y, cz + dz) < 0.12) continue;
+        let c = outer ? tip : base;
+        c = vary(c, 0.13, hash3(cx + dx * 3, by + y, cz + dz));
+        if (ph === period - 1) c = shade(c, 0.82);
+        if (winterFrost && outer && hash3(dx, y, dz + cx) < 0.08) c = mixc(c, 0xdfe8ef, 0.6);
+        g.set(cx + dx, by + y, cz + dz, K.LEAF, c);
+      }
+  }
+  for (let y = Hv + 1; y <= Hv + 2; y++) g.set(cx, by + y, cz, K.LEAF, tip);
+}
+
+// ---------- Laubbaum ohne Laub (Birke/Buche) bzw. mit Laub im Sommer ----------
+function branchTree(g, cx, by, cz, Hv, R, type, season, bush = false) {
+  const winter = season === 'winter';
+  const trunkCol = type === 'birch' ? 0xe6e2d8 : 0x8a8781;
+  const twigCol = type === 'birch' ? 0x5c3f37 : 0x6a625b;
+  const leafCol = type === 'birch' ? 0x7fa443 : 0x5d8a3a;
+  const put = (x, y, z, rad) => {
+    const xi = Math.round(x), yi = Math.round(y), zi = Math.round(z);
+    let c;
+    if (rad >= 1 && !bush) {
+      c = trunkCol;
+      if (type === 'birch' && hash3(xi, yi, zi) < 0.18) c = 0x2b2826;
+      c = vary(c, 0.06, hash3(xi, yi, zi + 1));
+    } else {
+      c = vary(twigCol, 0.12, hash3(xi, yi, zi));
+      if (winter && hash3(xi, yi, zi + 3) < 0.45) c = mixc(c, 0xe3eaf0, 0.65); // Raureif
+    }
+    const k = rad >= 1 ? K.WOOD : K.TWIG;
+    if (rad >= 1.5 && type !== 'birch') {
+      for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) g.set(xi + dx, yi, zi + dz, k, c);
+    } else g.set(xi, yi, zi, k, c);
+  };
+  const leaves = [];
+  const grow = (x, y, z, dx, dy, dz, len, rad, depth) => {
+    for (let s = 0; s < len * 2; s++) { put(x, y, z, rad); x += dx * 0.5; y += dy * 0.5; z += dz * 0.5; }
+    if (depth <= 0) { leaves.push([x, y, z]); return; }
+    const n = 2 + (R() < 0.45 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const ndx = dx + (R() - 0.5) * 1.5, ndy = dy + 0.25 + (R() - 0.2) * 0.6, ndz = dz + (R() - 0.5) * 1.5;
+      const l = Math.hypot(ndx, ndy, ndz);
+      grow(x, y, z, ndx / l, ndy / l, ndz / l, Math.max(2, Math.round(len * (0.62 + R() * 0.2))), rad - 0.7, depth - 1);
+    }
+  };
+  if (bush) {
+    for (let i = 0; i < 4; i++) {
+      const a = R() * Math.PI * 2;
+      grow(cx, by, cz, Math.cos(a) * 0.5, 0.85, Math.sin(a) * 0.5, Math.max(2, Math.round(Hv * 0.5)), 0, 2);
+    }
+  } else grow(cx, by, cz, (R() - 0.5) * 0.15, 1, (R() - 0.5) * 0.15, Math.round(Hv * 0.45), 1.6, 4);
+  if (!winter)
+    for (const [x, y, z] of leaves) {
+      const r = bush ? 1.6 : 2.2 + R() * 1.6;
+      for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) for (let dz = -3; dz <= 3; dz++) {
+        if (Math.hypot(dx, dy * 1.2, dz) > r) continue;
+        const xi = Math.round(x + dx), yi = Math.round(y + dy), zi = Math.round(z + dz);
+        if (hash3(xi, yi, zi) < 0.22 || g.get(xi, yi, zi)) continue;
+        g.set(xi, yi, zi, K.LEAF, vary(leafCol, 0.14, hash3(xi, zi, yi)));
+      }
+    }
+}
+
+// Bodenfarbe der obersten Schicht
+function groundColor(winter, x, z, ix, iz, t, s, bed, voxel) {
+  const r = hash3(ix, iz, 1);
+  if (bed) return vary(hash3(ix >> 1, iz >> 1, 2) < 0.5 ? 0x7d4a3b : 0x6e6258, 0.12, r);
+  if (t && t.edge < 0) {
+    const gravel = t.line.surface === 'gravel' || t.line.grade === 'grade2';
+    if (winter) {
+      let c = vary(0xe4eaf1, 0.03, r);
+      if (t.line.grade !== 'path' && Math.abs(t.d - 0.85) < 0.28) c = vary(0xc9d2dd, 0.04, r);   // Reifenspuren
+      if (t.line.grade === 'path') c = vary(0xd6dee8, 0.04, r);
+      return c;
+    }
+    let c = gravel ? vary(0xaaa08c, 0.1, r) : vary(0x8b7458, 0.12, r);
+    if (!gravel && t.d < 0.35 && voxel < 1) c = vary(0x6f8a45, 0.12, r);                         // Grasnarbe in der Mitte
+    if (t.edge > -0.5) c = mixc(c, 0x6f8a45, 0.4);
+    return c;
+  }
+  if (winter) return shade(vary(0xedf2f8, 0.025, r), 0.97 + 0.04 * noise2(x * 0.5, z * 0.5, 3));
+  const forest = 1 - openness(x, z);
+  let c = vary(mixc(0x6a9a3e, 0x93a94e, noise2(x * 0.35, z * 0.35, 9)), 0.1, r);
+  if (forest > 0.5) c = vary(mixc(0x4f6a33, 0x6b5a3e, noise2(x * 0.2, z * 0.2, 4)), 0.12, r);     // Waldboden, Nadelstreu
+  return c;
+}
+
+// ---------- Detailwelt (0,25 m) ----------
+export function buildWorld(season, sites) {
+  const winter = season === 'winter';
+  const S = 0.25;
+  const nx = Math.round((BOUNDS.x1 - BOUNDS.x0) / S), nz = Math.round((BOUNDS.z1 - BOUNDS.z0) / S);
+  const g = new VoxelGrid({ nx, ny: 168, nz, size: S, ox: BOUNDS.x0, oy: -10, oz: BOUNDS.z0 });
+  const top = new Int16Array(nx * nz);
+  const info = new Array(nx * nz);
+
+  // --- Gelände ---
+  for (let iz = 0; iz < nz; iz++)
+    for (let ix = 0; ix < nx; ix++) {
+      const x = g.wx(ix) + S / 2, z = g.wz(iz) + S / 2;
+      const h = terrainH(x, z);
+      top[ix + nx * iz] = clamp(Math.ceil((h - g.oy) / S) - 1, 1, g.ny - 40);
+    }
+  const T = (ix, iz) => top[clamp(ix, 0, nx - 1) + nx * clamp(iz, 0, nz - 1)];
+  for (let iz = 0; iz < nz; iz++)
+    for (let ix = 0; ix < nx; ix++) {
+      const t = T(ix, iz);
+      const lo = Math.min(t, T(ix - 1, iz), T(ix + 1, iz), T(ix, iz - 1), T(ix, iz + 1)) - 2;
+      const x = g.wx(ix) + S / 2, z = g.wz(iz) + S / 2;
+      const tr = trackAt(x, z), st = streamAt(x, z);
+      const bed = st && !st.line.culvert && st.d < (st.line.small ? 0.35 : 0.7) && !(tr && tr.edge < 0.8);
+      for (let y = Math.max(0, lo); y <= t; y++) {
+        const depth = t - y;
+        let c;
+        if (depth === 0) c = groundColor(winter, x, z, ix, iz, tr, st, bed, S);
+        else if (winter && y > lo + 2 && !bed) c = vary(0xdfe6ee, 0.03, hash3(ix, y, iz));
+        else if (depth < 3) c = vary(0x5b4433, 0.1, hash3(ix, y, iz));
+        else c = vary(0x744a3b, 0.12, hash3(ix >> 1, y >> 1, iz >> 1)); // Buntsandstein
+        g.set(ix, y, iz, K.GROUND, c);
+      }
+      if (bed) {
+        const icy = winter && noise2(x * 1.3, z * 0.7, 4) > (st.line.small ? 0.3 : 0.42);
+        if (icy) g.set(ix, t + 1, iz, K.ICE, vary(0xcfe2ee, 0.05, hash3(ix, iz, 6)));
+        else g.set(ix, t + 1, iz, K.WATER, vary(winter ? 0x6f95ab : 0x5b8aa0, 0.06, hash3(ix, iz, 7)));
+      }
+    }
+
+  const IX = (x) => g.vx(x), IZ = (z) => g.vz(z);
+  const ground = (x, z) => T(IX(x), IZ(z)) + 1;
+  const B = (x0, y0, z0, x1, y1, z1, k, c) => g.box(x0, y0, z0, x1, y1, z1, k, c);
+
+  // --- Durchlässe (Rohre unter dem Weg, wo OSM Bäche/Gräben kreuzen) ---
+  for (const s of STREAMS) {
+    const p = s.pts;
+    for (let i = 0; i < p.length - 1; i++)
+      for (let k = 0; k <= 20; k++) {
+        const x = lerp(p[i][0], p[i + 1][0], k / 20), z = lerp(p[i][1], p[i + 1][1], k / 20);
+        if (!inInner(x, z, 1)) continue;
+        const tr = trackAt(x, z);
+        if (!tr || Math.abs(tr.edge - 0.9) > 0.15) continue;
+        const ix = IX(x), iz = IZ(z), y = T(ix, iz);
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++)
+          for (let dy = 0; dy <= 1; dy++) g.set(ix + dx, y + dy, iz + dz, K.SOLID, dx === 0 && dz === 0 && dy === 1 ? 0x222428 : vary(0x7d5446, 0.12, hash3(dx, dy, dz + i)));
+      }
+  }
+
+  // --- Felsbrocken (Buntsandstein) ---
+  const rock = (x, z, r, h) => {
+    const cx = IX(x), cz = IZ(z), by = ground(x, z) - 1;
+    const ri = Math.ceil(r / S), hi = Math.ceil(h / S);
+    for (let dx = -ri; dx <= ri; dx++) for (let dz = -ri; dz <= ri; dz++) for (let dy = 0; dy <= hi; dy++) {
+      const d = Math.hypot(dx / ri, dz / ri, dy / hi) + (hash3(cx + dx, dy, cz + dz) - 0.5) * 0.25;
+      if (d > 1) continue;
+      g.set(cx + dx, by + dy, cz + dz, K.SOLID, vary(mixc(0x8a5141, 0x6f6660, hash3((cx + dx) >> 1, dy, (cz + dz) >> 1)), 0.1, hash3(dx, dy, dz)));
+    }
+  };
+  const RR = rng(19);
+  for (let i = 0; i < 70; i++) {
+    const x = lerp(BOUNDS.x0 + 3, BOUNDS.x1 - 3, RR()), z = lerp(BOUNDS.z0 + 3, BOUNDS.z1 - 3, RR());
+    const tr = trackAt(x, z);
+    if ((tr && tr.edge < 1.5) || (Math.abs(x + 2) < 13 && Math.abs(z) < 6) || Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 5) continue;
+    rock(x, z, 0.35 + RR() * 0.7, 0.3 + RR() * 0.5);
+  }
+  [[-3, -7.4, 0.7, 0.6], [2.5, -7.6, 0.9, 0.7], [-8.5, -7.6, 0.6, 0.5], [7.5, -7.2, 0.8, 0.6], [-6, -9, 1.1, 0.8], [5, -10, 0.9, 0.7], [-1, -4.4, 0.4, 0.3], [11, -4.5, 0.45, 0.35]]
+    .forEach(([x, z, r, h]) => rock(x, z, r, h));   // Steine an der Böschung hinter der Hütte
+
+  // --- Feuerstelle (rote Sandsteine, Asche, Holzscheite) vor dem Tisch-Giebel ---
+  {
+    const cx = IX(FIRE[0]), cz = IZ(FIRE[1]), y = ground(FIRE[0], FIRE[1]);
+    for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) {
+      const d = Math.hypot(dx, dz), t = T(cx + dx, cz + dz);
+      if (d < 4.6) g.set(cx + dx, t, cz + dz, K.GROUND, d < 2.6 ? vary(0x2c2623, 0.15, hash3(dx, dz, 1)) : vary(winter ? 0xbfc3c6 : 0x4e3e30, 0.1, hash3(dx, dz, 2)));
+      if (d >= 2.6 && d < 3.8) {
+        const hh = hash3(dx, dz, 3) < 0.45 ? 2 : 1;
+        for (let h = 0; h < hh; h++) g.set(cx + dx, y + h, cz + dz, K.SOLID, vary(hash3(dx, dz, 4) < 0.7 ? 0x8b4636 : 0x6b625c, 0.12, hash3(dx, h, dz)));
+      }
+    }
+    for (let i = -2; i <= 2; i++) { g.set(cx + i, y, cz + (i > 0 ? 1 : 0), K.SOLID, 0x1f1a17); g.set(cx, y, cz + i, K.SOLID, i === 2 ? 0xb08a5e : 0x2a211c); }
+  }
+
+  // --- Picknickgarnitur (massiv, seitlich vor dem Tisch-Giebel, Richtung Böschung) ---
+  {
+    const x0 = -6.6, z0 = -3.6, ix = IX(x0), iz = IZ(z0), y = ground(x0, z0 + 1);
+    const W = (s) => (x, yy, z) => vary(0x8d7e6c, 0.08, hash3(x, yy, z + s));
+    B(ix, y + 2, iz, ix + 2, y + 2, iz + 7, K.WOOD, W(1));
+    for (const dz of [1, 5]) B(ix, y, iz + dz, ix + 1, y + 1, iz + dz + 1, K.WOOD, W(2));
+    for (const bx of [ix - 2, ix + 4]) {
+      B(bx, y + 1, iz, bx, y + 1, iz + 7, K.WOOD, W(3));
+      for (const dz of [1, 6]) g.set(bx, y, iz + dz, K.WOOD, vary(0x6f6152, 0.08, dz));
+    }
+  }
+
+  // Hilfsfunktion: gedrehtes Rechteck (Gebäude aus OSM) -> Voxel-Schleife in lokalen Koordinaten
+  const placeRect = (cx, cz, rot, L, D, fn) => {
+    const c = Math.cos(rot), s = Math.sin(rot);
+    const r = Math.hypot(L, D) / 2 + 1;
+    for (let x = cx - r; x <= cx + r; x += S / 2)
+      for (let z = cz - r; z <= cz + r; z += S / 2) {
+        const u = (x - cx) * c + (z - cz) * s, v = -(x - cx) * s + (z - cz) * c;
+        if (Math.abs(u) > L / 2 + 0.75 || Math.abs(v) > D / 2 + 0.75) continue;
+        fn(IX(x), IZ(z), u, v);
+      }
+  };
+
+  // --- Holzschopf (OSM-Gebäude, senkrechte Bretter, Pultdach, auf Steinen, Doppeltür zum Weg) ---
+  {
+    const L = 5.0, D = 3.4;                   // Wandmaß (OSM-Umriss inkl. Dachüberstand ca. 6,3 × 5 m)
+    const rot = Math.round(SHED.rot / (Math.PI / 2)) * (Math.PI / 2);   // achsenparallel
+    const fy = ground(SHED.c[0], SHED.c[1] - D / 2 - 0.5) + 1;
+    const done = new Set();
+    placeRect(SHED.c[0], SHED.c[1], rot, L, D, (ix, iz, u, v) => {
+      const key = ix * 4096 + iz;
+      if (done.has(key)) return; done.add(key);
+      const inside = Math.abs(u) <= L / 2 && Math.abs(v) <= D / 2;
+      const vz = -v; // +vz = Rückseite (vom Weg weg)
+      const roofY = fy + 10 - Math.round((vz + D / 2 + 0.75) * 0.55);
+      g.set(ix, roofY, iz, K.ROOF, vary(0x5b5d5e, 0.05, hash3(ix, iz, 9)));
+      if (!inside && (ix % 3 === 0) && Math.abs(u) <= L / 2) g.set(ix, roofY - 1, iz, K.WOOD, 0x6e5a46); // Sparren
+      if (!inside) return;
+      const b = ix + iz * 3;
+      let c = vary(hash3(b, 1, 1) < 0.5 ? 0x75644f : 0x8a7660, 0.1, hash3(b, 2, 2));
+      if (b % 4 === 0) c = shade(c, 0.75);
+      for (let y = fy; y < roofY; y++) g.set(ix, y, iz, K.WOOD, vary(c, 0.04, hash3(ix, y, iz)));
+      // Doppeltür auf der Wegseite
+      if (vz < -D / 2 + 0.3 && Math.abs(u) < 0.8) {
+        for (let y = fy; y <= fy + 7; y++) {
+          let dc = vary(0xa98256, 0.07, hash3(ix, y, 5));
+          if (y === fy + 1 || y === fy + 6) dc = 0x8d6a45;
+          if (Math.abs(u) < 0.13) dc = shade(dc, 0.8);
+          g.set(ix, y, iz, K.WOOD, dc);
+        }
+      }
+      // Steine darunter (Hang)
+      if ((Math.abs(Math.abs(u) - L / 2) < 0.3 || Math.abs(u) < 0.2) && Math.abs(Math.abs(v) - D / 2) < 0.3)
+        for (let y = T(ix, iz) + 1; y < fy; y++) g.set(ix, y, iz, K.SOLID, vary(0x7a6a62, 0.12, hash3(ix, y, iz)));
+    });
+  }
+
+  // --- Klohäuschen (OSM-Gebäude), Tür zum Weg ---
+  {
+    const cx = KLO.c[0], cz = KLO.c[1], ix0 = IX(cx) - 2, iz0 = IZ(cz) - 2;
+    const fy = ground(cx, cz) + 1;
+    for (let dx = 0; dx < 6; dx++) for (let dz = 0; dz < 6; dz++) {
+      for (let y = T(ix0 + dx, iz0 + dz) + 1; y < fy; y++) g.set(ix0 + dx, y, iz0 + dz, K.SOLID, vary(0x6f6a66, 0.1, hash3(dx, y, dz)));
+      const h = fy + 8 - (dz <= 1 ? 1 : 0);
+      for (let y = fy; y <= h; y++) {
+        let c = vary(0x6d5b4b, 0.1, hash3(y, 3, dx + dz));
+        if (y % 2 === 0) c = shade(c, 0.85);
+        g.set(ix0 + dx, y, iz0 + dz, K.WOOD, c);
+      }
+    }
+    for (let dx = 1; dx <= 3; dx++) for (let y = fy; y <= fy + 7; y++) g.set(ix0 + dx, y, iz0 + 6, K.WOOD, vary(0x9a7c5c, 0.06, hash3(dx, y, 4)));
+    g.set(ix0 + 3, fy + 4, iz0 + 7, K.SOLID, 0xa0a3a6);
+    g.set(ix0 + 6, fy + 6, iz0 + 2, K.SOLID, 0xc9cfd3); g.set(ix0 + 6, fy + 6, iz0 + 3, K.SOLID, 0xbcc3c8);
+    for (let dx = -1; dx <= 6; dx++) for (let dz = -1; dz <= 7; dz++)
+      g.set(ix0 + dx, fy + 9 - (dz <= 1 ? 1 : 0), iz0 + dz, K.ROOF, vary(0x6a6258, 0.06, hash3(dx, dz, 3)));
+  }
+
+  // --- Holzpolter am Erdweg ---
+  {
+    const by = ground((LOGS.x0 + LOGS.x1) / 2, LOGS.z);
+    const r = 1.25;
+    const logs = [[0, 0], [2.5, 0], [5, 0], [1.25, 2.2], [3.75, 2.2], [2.5, 4.3]];
+    for (const seg of [[LOGS.x0, LOGS.x0 + 4], [LOGS.x0 + 4.2, LOGS.x1]])
+      for (const [dz, dy] of logs) {
+        const cz = IZ(LOGS.z) - 2 + dz, cy = by + 1 + dy;
+        const xs = IX(seg[0]) + Math.floor(hash3(dz * 3, dy, seg[0]) * 2), xe = IX(seg[1]) - Math.floor(hash3(dz, dy * 7, seg[1]) * 2);
+        for (let x = xs; x <= xe; x++)
+          for (let oz = -2; oz <= 2; oz++) for (let oy = -2; oy <= 2; oy++) {
+            const d = Math.hypot(oz, oy);
+            if (d > r + 0.2) continue;
+            let c;
+            if (x === xs || x === xe) c = d > r - 0.5 ? 0x6a5442 : vary(d < 0.6 ? 0xc79f6a : 0xdcb98a, 0.05, hash3(x, oy, oz));
+            else c = vary(0x5e5044, 0.12, hash3(x, oy + cy, oz + cz));
+            g.set(x, Math.round(cy + oy), Math.round(cz + oz), K.WOOD, c);
+          }
+      }
+  }
+
+  // --- Wegweiser (Schwarzwaldverein, gelb) an der Wegkreuzung ---
+  {
+    const x = 41.5, z = 9.5, ix = IX(x), iz = IZ(z), y = ground(x, z);
+    for (let h = 0; h < 9; h++) g.set(ix, y + h, iz, K.WOOD, vary(0x6e6152, 0.07, h));
+    for (let d = -3; d <= 3; d++) if (d) g.set(ix + d, y + 8 - (d < 0 ? 1 : 0), iz, K.SOLID, Math.abs(d) === 3 ? 0xd9a91a : 0xf0c12a);
+    g.set(ix, y + 6, iz + 1, K.SOLID, 0xf4f4f0); g.set(ix, y + 5, iz + 1, K.SOLID, 0xc0392b);
+  }
+
+  // --- Hackklotz mit Axt vor dem Schopf ---
+  {
+    const x = SHED.c[0] - 3.4, z = SHED.c[1] - 1.2, ix = IX(x), iz = IZ(z), y = ground(x, z);
+    for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) { g.set(ix + dx, y, iz + dz, K.WOOD, 0x6b5543); g.set(ix + dx, y + 1, iz + dz, K.WOOD, 0xc9a477); }
+    g.set(ix, y + 2, iz, K.SOLID, 0x8d9296); g.set(ix + 1, y + 2, iz, K.WOOD, 0x9c7445); g.set(ix + 2, y + 2, iz, K.WOOD, 0x9c7445);
+  }
+
+  // --- Nahe Bäume (einzeln) ---
+  const near = [];
+  for (const s of sites) {
+    if (s.d >= NEAR_TREE_R || !inInner(s.x, s.z, 4)) continue;
+    near.push(s);
+    const ix = IX(s.x), iz = IZ(s.z), y = ground(s.x, s.z);
+    const TR = rng(Math.floor(s.x * 1000 + s.z * 7));
+    if (s.young) { const H = 8 + Math.floor(TR() * 14); spruce(g, ix, y, iz, H, H * 0.33 + 1, TR, winter); }
+    else { const H = Math.floor((10 + s.s * 9) / S); spruce(g, ix, y, iz, H, Math.min(13, H * 0.2 + 1), TR, winter); }
+  }
+  // Birken & Buchen am Lichtungsrand (Fotos)
+  const BT = rng(900);
+  let placed = 0;
+  for (let i = 0; i < 400 && placed < 12; i++) {
+    const a = BT() * Math.PI * 2, x = -5 + Math.cos(a) * 21 * (1.02 + BT() * 0.15), z = 2.5 + Math.sin(a) * 10 * (1.05 + BT() * 0.2);
+    if (!inInner(x, z, 3)) continue;
+    const tr = trackAt(x, z);
+    if ((tr && tr.edge < 2.5) || Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 5 || Math.hypot(x - KLO.c[0], z - KLO.c[1]) < 4) continue;
+    const TR = rng(950 + i);
+    branchTree(g, IX(x), ground(x, z), IZ(z), Math.floor((8 + TR() * 6) / S), TR, BT() < 0.6 ? 'birch' : 'beech', season);
+    placed++;
+  }
+  // Gestrüpp am Rand der Lichtung und an der Böschung
+  const BR = rng(31);
+  for (let i = 0; i < 160; i++) {
+    const x = lerp(BOUNDS.x0 + 2, BOUNDS.x1 - 2, BR()), z = lerp(BOUNDS.z0 + 2, BOUNDS.z1 - 2, BR());
+    const o = openness(x, z);
+    if (o < 0.05 || o > 0.7) continue;
+    const tr = trackAt(x, z);
+    if ((tr && tr.edge < 1.2) || Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 4 || Math.hypot(x - KLO.c[0], z - KLO.c[1]) < 3) continue;
+    if (Math.abs(x + 2) < 11 && z > -5 && z < 5) continue;
+    branchTree(g, IX(x), ground(x, z), IZ(z), 4 + Math.floor(BR() * 4), BR, 'beech', season, true);
+  }
+
+  // --- Gräser, Blumen, Lupinen (Sommer) ---
+  const GR = rng(55);
+  for (let iz = 2; iz < nz - 2; iz++)
+    for (let ix = 2; ix < nx - 2; ix++) {
+      const x = g.wx(ix), z = g.wz(iz), t = T(ix, iz);
+      if (g.get(ix, t + 1, iz)) continue;
+      const tr = trackAt(x, z);
+      if ((tr && tr.edge < 0) || (streamAt(x, z)?.d ?? 9) < 0.9) continue;
+      if (Math.abs(x) < 4.5 && Math.abs(z) < 3.2) continue;
+      const r = GR();
+      if (winter) {
+        if (r < 0.003 && z < -5) g.set(ix, t + 1, iz, K.TWIG, vary(0xc2ab7c, 0.1, GR()));
+      } else {
+        const edge = tr && tr.edge > 0.2 && tr.edge < 1.4;
+        if (edge && r < 0.018) {
+          const h = 1 + Math.floor(GR() * 2);
+          for (let k = 1; k <= h; k++) g.set(ix, t + k, iz, K.LEAF, 0x5b8a3a);
+          for (let k = 1; k <= 2; k++) g.set(ix, t + h + k, iz, K.LEAF, vary(GR() < 0.75 ? 0x7a5cc4 : 0xd7b8f0, 0.1, GR()));
+        } else if (r < 0.07 * (0.3 + openness(x, z))) g.set(ix, t + 1, iz, K.LEAF, vary(0x88ad52, 0.12, GR()));
+        else if (r < 0.082 && openness(x, z) > 0.5) g.set(ix, t + 1, iz, K.LEAF, [0xf2d43a, 0xffffff, 0xd94f8a, 0x8a6fd0][Math.floor(GR() * 4)]);
+      }
+    }
+
+  // --- Winter: Schnee auf Objekten, Fußspuren ---
+  if (winter) {
+    snowPass(g, {
+      prob: { [K.LEAF]: 0.5, [K.WOOD]: 0.9, [K.ROOF]: 0.95, [K.SOLID]: 0.75, [K.TWIG]: 0.03, [K.ICE]: 0.3 },
+      mask: (x, y, z) => {
+        if (g.get(x, y, z) !== K.WOOD) return true;
+        let n = 0;
+        if (g.get(x + 1, y, z)) n++; if (g.get(x - 1, y, z)) n++; if (g.get(x, y, z + 1)) n++; if (g.get(x, y, z - 1)) n++;
+        return n >= 2;
+      },
+    });
+    const door = [0.4, 2.7];
+    const paths = [
+      [door, [-3, 3.4], [FIRE[0] + 1, FIRE[1] + 1.5]],                                  // zur Feuerstelle
+      [door, [-1, 5.6], [-14, 5.0], [-24, 4.6], [KLO.c[0] + 2, KLO.c[1] + 2.6]],          // zum Klo am Weg entlang
+      [door, [3, 5.8], [SHED.c[0] - 2.5, SHED.c[1] - 2.3]],                              // zum Holzschopf
+      [[-4.2, -2.6], [-4.6, -4.6]],                                                       // Wasser holen am Bächlein hinter der Hütte
+    ];
+    for (const p of paths)
+      for (let i = 0; i < p.length - 1; i++) {
+        const [ax, az] = p[i], [bx, bz] = p[i + 1];
+        const len = Math.hypot(bx - ax, bz - az);
+        const nxv = -(bz - az) / len, nzv = (bx - ax) / len;
+        for (let s = 0; s < len; s += 0.36) {
+          const side = Math.round(s / 0.36) % 2 ? 0.14 : -0.14;
+          const x = ax + (bx - ax) * (s / len) + nxv * side, z = az + (bz - az) * (s / len) + nzv * side;
+          const ix = IX(x), iz = IZ(z);
+          for (let y = T(ix, iz) + 4; y >= T(ix, iz) - 1; y--) {
+            const k = g.get(ix, y, iz);
+            if (k === K.GROUND || k === K.SNOW) { g.set(ix, y, iz, k, vary(0xc6d0dc, 0.04, hash3(ix, iz, 3))); break; }
+          }
+        }
+      }
+  }
+
+  return {
+    grid: g, near,
+    firePit: [FIRE[0], g.wy(T(IX(FIRE[0]), IZ(FIRE[1])) + 1) + 0.05, FIRE[1]],
+    groundAt: (x, z) => g.wy(T(IX(x), IZ(z)) + 1),
+  };
+}
+
+// ---------- Fernlandschaft (1 m, ±180 m) ----------
+export function buildFar(season) {
+  const winter = season === 'winter';
+  const S = 1, n = FAR * 2;
+  // Höhenbereich bestimmen
+  let mn = 1e9, mx = -1e9;
+  for (let x = -FAR; x <= FAR; x += 4) for (let z = -FAR; z <= FAR; z += 4) { const h = demAt(x, z); mn = Math.min(mn, h); mx = Math.max(mx, h); }
+  const oy = Math.floor(mn) - 8, ny = Math.ceil(mx - mn) + 18;
+  const g = new VoxelGrid({ nx: n, ny, nz: n, size: S, ox: -FAR, oy, oz: -FAR });
+  const { nx, nz } = g;
+  const top = new Int16Array(nx * nz);
+  for (let iz = 0; iz < nz; iz++)
+    for (let ix = 0; ix < nx; ix++) {
+      const x = g.wx(ix) + 0.5, z = g.wz(iz) + 0.5;
+      top[ix + nx * iz] = clamp(Math.ceil((terrainH(x, z, 0.6) - oy) / S) - 1, 0, ny - 6);
+    }
+  const T = (ix, iz) => top[clamp(ix, 0, nx - 1) + nx * clamp(iz, 0, nz - 1)];
+  for (let iz = 0; iz < nz; iz++)
+    for (let ix = 0; ix < nx; ix++) {
+      const x = g.wx(ix), z = g.wz(iz);
+      if (inInner(x + 0.5, z + 0.5)) continue;
+      const t = T(ix, iz);
+      const lo = Math.min(T(ix - 1, iz), T(ix + 1, iz), T(ix, iz - 1), T(ix, iz + 1)) - 1;
+      const tr = trackAt(x + 0.5, z + 0.5), st = streamAt(x + 0.5, z + 0.5);
+      const bed = st && !st.line.culvert && st.d < 0.8 && !(tr && tr.edge < 0.8);
+      for (let y = Math.max(0, Math.min(lo, t)); y <= t; y++) {
+        const r = hash3(ix, iz, y);
+        let c;
+        if (y === t) c = groundColor(winter, x, z, ix, iz, tr, st, bed, S);
+        else c = winter && y > lo + 1 ? vary(0xdde4ec, 0.03, r) : vary(0x6b4a3c, 0.1, r);
+        g.set(ix, y, iz, K.GROUND, c);
+      }
+      if (bed) g.set(ix, t + 1, iz, winter && hash3(ix, iz, 4) < 0.6 ? K.ICE : K.WATER, winter ? 0xcfe2ee : 0x5b8aa0);
+    }
+  // Felsen (OSM natural=cliff): Buntsandstein-Wände
+  for (const pts of GEO.cliffs)
+    for (let i = 0; i < pts.length - 1; i++) {
+      const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      for (let s = 0; s < len; s += 0.7) {
+        const x = lerp(pts[i][0], pts[i + 1][0], s / len), z = lerp(pts[i][1], pts[i + 1][1], s / len);
+        if (Math.abs(x) >= FAR - 1 || Math.abs(z) >= FAR - 1) continue;
+        const ix = g.vx(x), iz = g.vz(z), t = T(ix, iz), h = 2 + Math.floor(hash3(ix, iz, 5) * 5);
+        for (let dx = -1; dx <= 1; dx++) for (let y = t; y <= t + h; y++)
+          g.set(ix + dx, y, iz, K.SOLID, vary(hash3(ix, y >> 1, iz) < 0.6 ? 0x8a5243 : 0x6e6560, 0.12, hash3(ix + dx, y, iz)));
+      }
+    }
+  // Wasserfall (OSM): Gischt und Steinstufe
+  for (const p of GEO.pois.filter((q) => q.type === 'waterfall')) {
+    const [x, z] = p.p;
+    if (Math.abs(x) >= FAR - 3 || Math.abs(z) >= FAR - 3) continue;
+    const ix = g.vx(x), iz = g.vz(z), t = T(ix, iz);
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -1; dz <= 1; dz++) for (let y = t; y <= t + 3; y++)
+      g.set(ix + dx, y, iz + dz - 2, K.SOLID, vary(0x7d4a3b, 0.12, hash3(dx, y, dz)));
+    for (let y = t + 1; y <= t + 4; y++) g.set(ix, y, iz - 1, winter ? K.ICE : K.WATER, winter ? 0xdbeaf3 : 0x9cc4d8);
+  }
+  if (winter) snowPass(g, { prob: { [K.SOLID]: 0.7 } });
+  return { grid: g, heightAt: (x, z) => (Math.abs(x) < FAR && Math.abs(z) < FAR ? g.wy(T(g.vx(x), g.vz(z)) + 1) : demAt(x, z)) };
+}
+
+// ---------- Horizont (6 m, bis ±720 m): Gelände aus EU-DEM, Wald als Kronendach ----------
+export function buildHorizon(season) {
+  const winter = season === 'winter';
+  const S = 6, n = Math.round((HORIZON * 2) / S);
+  let mn = 1e9, mx = -1e9;
+  for (let x = -HORIZON; x <= HORIZON; x += 24) for (let z = -HORIZON; z <= HORIZON; z += 24) { const h = demAt(x, z); mn = Math.min(mn, h); mx = Math.max(mx, h); }
+  const oy = Math.floor(mn / S) * S - 3 * S, ny = Math.ceil((mx - oy) / S) + 4;
+  const g = new VoxelGrid({ nx: n, ny, nz: n, size: S, ox: -HORIZON, oy, oz: -HORIZON });
+  const top = new Int16Array(n * n);
+  for (let iz = 0; iz < n; iz++)
+    for (let ix = 0; ix < n; ix++) top[ix + n * iz] = clamp(Math.ceil((demAt(g.wx(ix) + S / 2, g.wz(iz) + S / 2) - oy) / S) - 1, 0, ny - 3);
+  const T = (ix, iz) => top[clamp(ix, 0, n - 1) + n * clamp(iz, 0, n - 1)];
+  for (let iz = 0; iz < n; iz++)
+    for (let ix = 0; ix < n; ix++) {
+      const x = g.wx(ix), z = g.wz(iz);
+      if (x >= -FAR + 2 && x + S <= FAR - 2 && z >= -FAR + 2 && z + S <= FAR - 2) continue;
+      const t = T(ix, iz);
+      const lo = Math.min(T(ix - 1, iz), T(ix + 1, iz), T(ix, iz - 1), T(ix, iz + 1)) - 1;
+      for (let y = Math.max(0, Math.min(lo, t)); y <= t; y++)
+        g.set(ix, y, iz, K.GROUND, winter ? vary(0xe3e9f0, 0.04, hash3(ix, y, iz)) : vary(0x5d7a3a, 0.08, hash3(ix, y, iz)));
+      // Kronendach: fast überall Wald, einzelne Lichtungen
+      const clearing = fbm2(x * 0.006, z * 0.006, 3, 77) > 0.66;
+      if (!clearing) {
+        const r = hash3(ix, iz, 9);
+        let c = winter ? mixc(0x2c4430, 0xd9e2ea, r * 0.55) : vary(mixc(0x22402a, 0x335a33, r), 0.08, r);
+        g.set(ix, t + 1, iz, K.LEAF, c);
+        if (hash3(ix, iz, 10) < 0.35) g.set(ix, t + 2, iz, K.LEAF, winter ? mixc(0x2f4a33, 0xe2e9ef, hash3(ix, iz, 11) * 0.7) : shade(c, 1.1));
+      }
+    }
+  return { grid: g };
+}
+
+// ---------- Baumvarianten für Instancing ----------
+export function treeVariant(i, voxel, season) {
+  const winter = season === 'winter';
+  const R = rng(1000 + i * 31 + (voxel < 1 ? 0 : 500));
+  const Hm = 15 + R() * 9;
+  const Hv = Math.round(Hm / voxel), Rv = Math.max(2, Math.round((Hm * 0.2 + 0.4) / voxel));
+  const n = Rv * 2 + 5, ny = Hv + 6;
+  const g = new VoxelGrid({ nx: n, ny, nz: n, size: voxel, ox: -n * voxel / 2, oy: 0, oz: -n * voxel / 2 });
+  spruce(g, Math.floor(n / 2), 0, Math.floor(n / 2), Hv, Rv, R, winter);
+  if (winter) snowPass(g, { prob: { [K.LEAF]: voxel < 1 ? 0.5 : 0.55, [K.WOOD]: 0 }, seed: i });
+  return { grid: g, height: Hm };
+}

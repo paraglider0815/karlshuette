@@ -1,0 +1,66 @@
+# Prompt zum Reproduzieren der Karlshütte-Voxel-Szene (Stand 2026-12-05, mit Geodaten)
+
+> Kopiere alles unterhalb der Linie in eine neue Claude-Code-Sitzung (Arbeitsordner `~/ai`).
+
+---
+
+Baue im Ordner `~/ai/karlshuette/` eine animierte 3D-Voxel-Szene der **Karlshütte** (Forsthütte im Holzwald, Bad Rippoldsau-Schapbach, Schwarzwald) für den Browser. Arbeite selbstständig bis zum Ende, prüfe jedes Ergebnis selbst in Chrome (Screenshots, Konsole, FPS) und frage nur bei Veröffentlichen/Löschen nach.
+
+## Vorlagen
+- Website: http://www.ferienhuetten-schwarzwald.de/karlshuette.html (nur 1 Außenfoto; Bilder NICHT in die Szene übernehmen).
+- **Meine Fotos-Mediathek** (`~/Pictures/Fotos Library.photoslibrary`, nur lesend; `database/Photos.sqlite` mit `?mode=ro` öffnen oder vorher kopieren): Fotos im Umkreis von ~250 m um **48.43655 N, 8.27115 O** (Lage laut OpenStreetMap, way 1147356497, Grundriss ca. 9,0 × 5,4 m, Längsachse ca. 104°). Besuche: Jan. 2024, Jan. 2025, Jan. 2026. Achtung: 800 m westlich (48.4358, 8.2600) liegt die *Blitzhütte* – nicht verwechseln. Fotos per `sips` verkleinern, als Kontaktbögen sichten, als Vorlage nutzen, **nicht** in die Szene einbetten.
+
+## Technik
+- three.js r170 lokal in `vendor/three.module.min.js` (von unpkg), ES-Module per Import-Map (`three`, `voxel`, `hut`, `world`, `sky`, `fx`, `audio`, `geo`, `geodata`).
+- Dateien: `index.html`, `src/voxel.js` (Gitter, Farben/Rauschen, Mesher mit Face-Culling + Vertex-AO, Gruppen opak/Glas/Wasser, `snowPass`), `src/hut.js`, `src/world.js`, `src/sky.js`, `src/fx.js`, `src/audio.js`, `src/main.js`.
+- `build.py` erzeugt `dist/karlshuette.html` als **Einzeldatei** (Module als `data:`-URLs in der Import-Map, läuft per Doppelklick offline).
+- Lokaler Test: `python3 -m http.server 8777 --bind 127.0.0.1` (ggf. außerhalb der Sandbox starten).
+- MeshLambertMaterial mit Vertexfarben, ACES-Tonemapping, PCF-Soft-Schatten (4096, ±34 m um das Ziel), FogExp2.
+- URL-Parameter: `t` (Uhrzeit), `season=summer`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`. Debug: `window.__state`, `__orbit`, `__dbg()`, `__sound.debug()`, `__fps`.
+
+## Hütte (Voxel 12,5 cm, lokal x = Längsachse West–Ost, z = Nord–Süd)
+- Körper 56 × 36 Voxel (7 × 4,5 m), Steinsockel 2 Voxel, Wände bis Traufe ca. 2,6 m, Satteldach 45°, Firsthöhe ca. 5 m, Überstand 5 Voxel an den Trauf-, 6 an den Giebelseiten.
+- Wände unten waagerechte Bohlen (2 Voxel je Bohle, Fuge dunkler), verwittert grau-braun (Süd 0x7d6956, Nord 0x6e5c4a, West 0x8c6a47, Ost 0x7a6552); Giebeldreieck senkrechte Schalung (heller) mit Deckleisten alle 4 Voxel; Eckbretter.
+- Rote Falzziegel mit Reihenstruktur, verwitterte Einzelziegel, dunkler First, Ortgangbretter, Sparrenköpfe, sichtbare Pfetten (First, Mitte, Fuß) an beiden Giebeln, Bundbalken, Firstsäule, Eckpfosten mit Kopfbändern.
+- **Westgiebel**: 4-Scheiben-Fenster (2×2 Sprossen) mit roten Vorhängen und Fensterbank, darüber 2 kleine Sprossenfenster links/rechts der Firstsäule, lange Tischbohle auf zwei Klötzen + Wandbank davor.
+- **Ostgiebel**: 2 kleine Fenster, weißes Namensschild „Karls-Hütte“ darunter, **Edelstahlkamin** an der Südhälfte (Hitzeschild-Scheibe an der Wand, Verbindungsrohr, senkrechtes Rohr durch den Dachüberstand bis ca. 6,8 m, Ringe, Regenhaube), Fallrohre an beiden Ecken, zwei grüne Regentonnen an der Nordecke, Bank.
+- **Südseite (Traufe)**: 6-Scheiben-Fenster (2×3) mit roten Vorhängen im Westteil, Tür mit Holzrahmen, Klinke, Trittstein, ForstBW-Schild (weiß mit grünem Schwung), Thermometer, Laterne neben der Tür, Rundholzbank rechts, kleiner Tisch links.
+- **Rückseite (Böschung)**: zwei Fenster mit roten Vorhängen (aus Innenfotos): eins an der Essecke beim Tisch-Giebel, eins etwa in der Mitte über der Kommode; Küchenende ohne Fenster.
+- Dach: **keine Dachfenster** (Fenster nur an den Stirnseiten bzw. Wänden), **zwei PV-Module** auf der Dachseite zur Böschung, zwei Reihen Schneefanghölzer je Seite, Regenrinnen beidseitig; im Winter fleckige Schneedecke (Rauschmaske, frei um den Kamin) und Eiszapfen.
+- Glas = eigene Gruppe mit Emission (nachts warm, Vorhänge glühen rötlicher).
+
+## Umgebung nach echten Geodaten
+- **Ausrichtung**: Szene so gedreht, dass die Hütte achsenparallel liegt (aus OSM-Grundriss way 1147356497): Türseite (+z) zeigt nach NNO zum Erdweg, Kamingiebel (+x) nach WNW, Tisch-Giebel (−x) nach OSO, Böschung (−z) nach SSW. Sonne, Mond und Himmelspol werden mit derselben Drehung umgerechnet.
+- `tools/fetch_dem.py`: EU-DEM 25 m über OpenTopoData (fein ±320 m / 20 m, grob ±1000 m / 100 m) → `geo/dem.json`. `geo/osm.xml`: OSM-API-Ausschnitt 8.2620,48.4310,8.2805,48.4420.
+- `tools/make_geodata.py` → `src/geodata.js` (Höhen relativ zur Hütte, Wege mit Breite nach tracktype, Bäche inkl. Durchlässe, Felsen, Gebäude, Wasserfall, Hochsitze, Wegweiser). `src/geo.js`: Höhenabfrage `demAt`, Drehung, Linien-Index.
+- `src/world.js`: Detailwelt 0,25 m (x −36…46, z −30…34), Fernbereich 1 m ±180 m, Horizont 6 m bis ±720 m (Kronendach). Gelände = DEM + leichtes Rauschen + Böschung hinter der Hütte + ebener Hüttenplatz; Wege aus OSM (Erdweg grade5 direkt vor der Tür, Schotterweg Schnepfenmoosweg, Sumpfweg), Absbach + kleiner Graben neben der Feuerstelle, Felsen und Wasserfall aus OSM.
+- Holzschopf (OSM-Gebäude jenseits des Erdwegs, Doppeltür zum Weg) und Klohäuschen (OSM-Gebäude ca. 30 m OSO am Weg) an ihren echten Positionen; Feuerstelle und Picknickgarnitur vor dem Tisch-Giebel; Holzpolter am Erdweg, Wegweiser an der Wegkreuzung.
+- Lichtung nach Satellitenbild (Hütte + Streifen entlang des Erdwegs + Wiese beim Schopf), sonst dichter Fichtenwald; Birken/Buchen und Gestrüpp am Lichtungsrand. Kamerafahrt: Ellipse 15 × 8,5 m um (−3 / 2,5).
+- Winter: Schnee, Fußspuren zur Feuerstelle, zum Klo, zum Schopf und zum Graben. Sommer: Gras, Blumen, Lupinen am Wegrand, Nadelstreu im Wald.
+- Quellenangabe: © OpenStreetMap-Mitwirkende (ODbL), EU-DEM (Copernicus) via OpenTopoData.
+
+## Tag/Nacht, Himmel, Effekte
+- Echter Sonnenstand für 48,44° N / 8,27° O (Winter Deklination −20,6°, Sommer +21,8°), Mond ungefähr gegenüber (Vollmond). Himmels-Shader mit Farb-Keyframes nach Sonnenhöhe (Nacht → Dämmerung rosa/orange → Tag), Sonnenscheibe, Mond mit Kratern und Halo, 2600 funkelnde Sterne, die sich um den Himmelspol drehen, treibende Voxelwolken.
+- Ein schattenwerfendes Richtungslicht (Sonne, nachts Mond, bläulich ca. 1,25), Hemisphärenlicht, nachts höhere Belichtung (bis 1,45).
+- Hüttenleben: Fensterlicht (3 Punktlichter + Glas-Emission + Laterne) ab Dämmerung bis ca. 0:45 und morgens 6:15–9:30; Lagerfeuer (Voxel-Flammen, Funken, Rauch, flackerndes Licht) im Winter 16:20–22:30, im Sommer 19:50–23:55; Kaminrauch immer; Schneefall (Shader-Punkte); Sommernacht Glühwürmchen am Bach.
+
+## Kamera & Bedienung
+- Eigene Orbit-Steuerung (Ziehen drehen, Rechtsklick/Shift verschieben, Scrollen/Pinch zoomen, Bodenkollision).
+- **Anflug beim Laden**: Start 90 m entfernt, steil von oben (phi 0,72), 24 s gleichmäßig (logarithmisch) heranzoomen mit leichter Spirale, nahtlos in die Kamerafahrt; Maus/Touch bricht ab, Klicks aufs Bedienfeld nicht.
+- **Kamerafahrt**: Ellipse innerhalb der Lichtung (Halbachsen 14,5 / 10,5 m), startet nach 10 s ohne Eingabe.
+- Panel unten links (Glas-Optik, deutsch): Uhrzeit groß + Tagesphase + Monat (Januar/Juli), Zeit-Regler, Pause (Leertaste), Tempo langsam/normal/schnell (Tag = 480/180/50 s), Winter/Sommer (baut die Welt neu), Schneefall, Kamerafahrt, Ton. Titel oben links „Karlshütte – Holzwald · Bad Rippoldsau-Schapbach · Schwarzwald“, Ladeanzeige. Start: Winter, 15:36.
+
+## Klangkulisse (`src/audio.js`, Web Audio, keine Dateien)
+- Start beim ersten Klick/Tastendruck (Hinweis pulsiert bis dahin), Schalter „♪ Ton an/aus“, Kompressor am Ausgang.
+- Wind (böig, stärker beim Herauszoomen und im Winter), Rauschen in Nadeln/Blättern, Bach (springende Bandpässe, im Winter leiser), Lagerfeuer (Fauchen + Knackser) – Bach und Feuer nach Entfernung gedämpft, außerhalb des Bildes leiser, im Stereo dort, wo sie auf dem Schirm sind.
+- Sommer: Buchfink, Amsel, Kohlmeise, Rotkehlchen, Buntspecht, Morgenchor um Sonnenaufgang, nachts Grillen. Winter: Kohlmeise, Rotkehlchen, Kolkrabe, Schnee rutscht vom Ast. Nachts in beiden Jahreszeiten Waldkauz.
+
+## Diskette „Bilder Karlshütte 12_2026“
+- Oben rechts eine sich drehende 3,5"-Diskette (CSS-3D: dunkelblau, Metallschieber, liniertes Etikett „Bilder Karlshütte“ / „12_2026“ in Handschrift, Rückseite mit Nabe; beim Überfahren schneller + Leuchten), darunter Anzahl/Größe.
+- Klick lädt `Bilder_Karlshuette_12_2026.zip` (liegt neben `karlshuette.html` in `dist/`). Ohne ZIP: Hinweis „noch keine Bilder“ statt Download.
+- `export_photos.py`: Fotos-Mediathek nur lesend; Quelle ist das Fotos-Album **„Karlshütte_NovDez_2026“** – alle Fotos daraus, auch weiter entfernte (z. B. Mummelsee), keine Videos. Optional `--radius` bzw. ohne Album Auswahl nach Zeitraum + Umkreis. HEIC → JPEG (Qualität 92), Dateinamen nach Aufnahmezeit, meldet Fotos, die nur in iCloud liegen. Schreibt ZIP + JSON (Anzahl, MB, Zeitraum, Album); `build.py` trägt das JSON in die Seite ein.
+- Stand 2026-12-05: Album enthält 138 Fotos vom 29.11.–02.12.2026 (+1 Video, nicht exportiert) → ZIP ca. 810 MB.
+
+## Abschluss
+- `STATUS.md` mit Startanleitung, Aufbau und offenen Punkten anlegen.
+- Prüfen: keine Konsolenfehler, ca. 60 FPS, Screenshots von Westgiebel (Mittag), Ostgiebel (Sonnenaufgang), Türseite (Nacht mit Feuer), Sommer, Vogelperspektive, Anflug.

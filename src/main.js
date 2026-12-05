@@ -1,0 +1,467 @@
+import * as THREE from 'three';
+import { meshGrid, smoothstep, clamp, lerp } from 'voxel';
+import { buildHut } from 'hut';
+import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH } from 'world';
+import { Sky, celestial } from 'sky';
+import { Smoke, Fire, Snowfall, Fireflies } from 'fx';
+import { Soundscape } from 'audio';
+
+// ---------- Renderer / Szene ----------
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0xbcd6f0, 0.0028);
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 2400);
+
+const hemi = new THREE.HemisphereLight(0xbad0ec, 0x9aa0ad, 1.0);
+scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffffff, 3);
+key.castShadow = true;
+key.shadow.mapSize.set(4096, 4096);
+Object.assign(key.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 260 });
+key.shadow.bias = -0.0004;
+key.shadow.normalBias = 0.05;
+scene.add(key, key.target);
+
+const sky = new Sky(scene);
+
+// ---------- Materialien ----------
+const matOpaque = new THREE.MeshLambertMaterial({ vertexColors: true });
+const matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffa24c, emissiveIntensity: 0 });
+matGlass.onBeforeCompile = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace(
+    'vec3 totalEmissiveRadiance = emissive;',
+    'vec3 totalEmissiveRadiance = emissive * (0.55 + 1.1 * vColor.r);');
+};
+const matWater = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.82, emissive: 0x9fc6dc, emissiveIntensity: 0.05 });
+
+// ---------- Kamera-Steuerung ----------
+const orbit = {
+  target: new THREE.Vector3(-1.5, 1.8, 1.5), goalTarget: new THREE.Vector3(-1.5, 1.8, 1.5),
+  theta: -0.95, phi: 1.3, r: 17, gTheta: -0.95, gPhi: 1.3, gR: 17,
+  drag: null, lastInput: -1e9, pointers: new Map(), pinch: 0,
+};
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  orbit.pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  orbit.drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
+  orbit.lastInput = performance.now();
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!orbit.drag || !orbit.pointers.has(e.pointerId)) return;
+  const prev = orbit.pointers.get(e.pointerId);
+  orbit.pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  orbit.lastInput = performance.now();
+  if (orbit.pointers.size === 2) {
+    const [a, b] = [...orbit.pointers.values()];
+    const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (orbit.pinch) orbit.gR = clamp(orbit.gR * orbit.pinch / d, 5, 90);
+    orbit.pinch = d;
+    return;
+  }
+  const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+  if (orbit.drag.pan) {
+    const s = orbit.r * 0.0016;
+    const rx = Math.cos(orbit.theta), rz = -Math.sin(orbit.theta);   // rechts
+    const fx = -Math.sin(orbit.theta), fz = -Math.cos(orbit.theta);  // vorwärts
+    orbit.goalTarget.x += (-rx * dx + fx * dy) * s;
+    orbit.goalTarget.z += (-rz * dx + fz * dy) * s;
+    orbit.goalTarget.x = clamp(orbit.goalTarget.x, -25, 25); orbit.goalTarget.z = clamp(orbit.goalTarget.z, -25, 25);
+  } else {
+    orbit.gTheta -= dx * 0.005;
+    orbit.gPhi = clamp(orbit.gPhi - dy * 0.004, 0.18, 1.53);
+  }
+});
+const endPtr = (e) => { orbit.pointers.delete(e.pointerId); orbit.pinch = 0; if (!orbit.pointers.size) orbit.drag = null; };
+canvas.addEventListener('pointerup', endPtr);
+canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  orbit.gR = clamp(orbit.gR * Math.pow(1.0015, e.deltaY), 5, 90);
+  orbit.lastInput = performance.now();
+}, { passive: false });
+
+let heightAt = (x, z) => terrainH(x, z);
+const TOUR_CENTER = new THREE.Vector3(-3, 1.8, 2.5);
+const INTRO_SEC = 24, INTRO_R = 90, INTRO_PHI = 0.72;
+function updateCamera(dt, elapsed) {
+  const idle = performance.now() - orbit.lastInput > 10000;
+  if (state.intro >= 0 && !idle) state.intro = -1;          // Nutzer greift ein: Anflug beenden
+  if (state.tour && idle) {
+    // Fahrt auf einer Ellipse innerhalb der Lichtung
+    orbit.gTheta += dt * 0.045;
+    orbit.gPhi = 1.25 + 0.1 * Math.sin(elapsed * 0.05);
+    const st = Math.sin(orbit.gTheta), ct = Math.cos(orbit.gTheta);
+    const horiz = 1.0 / Math.hypot(st / 15, ct / 8.5);      // Ellipse in der echten Lichtung
+    orbit.gR = horiz / Math.sin(orbit.gPhi);
+    orbit.goalTarget.lerp(TOUR_CENTER, dt * 0.3);
+    // Anflug: von ganz weit draußen langsam in die Kamerafahrt hineinzoomen
+    if (state.intro >= 0) {
+      if (!state.building) state.intro += dt;
+      const t = Math.min(1, state.intro / INTRO_SEC);
+      const e = t * t * (3 - 2 * t);                          // weich anfahren und auslaufen
+      orbit.gTheta += dt * 0.08 * (1 - e);                   // anfangs etwas schneller drehen
+      orbit.gR = INTRO_R * Math.pow(orbit.gR / INTRO_R, e);   // gleichmäßiges Heranzoomen
+      orbit.gPhi = lerp(INTRO_PHI, orbit.gPhi, e);
+      if (t >= 1) state.intro = -1;
+    }
+  }
+  const k = 1 - Math.exp(-dt * 6);
+  orbit.theta += (orbit.gTheta - orbit.theta) * k;
+  orbit.phi += (orbit.gPhi - orbit.phi) * k;
+  orbit.r += (orbit.gR - orbit.r) * k;
+  orbit.target.lerp(orbit.goalTarget, k);
+  const sp = Math.sin(orbit.phi);
+  camera.position.set(
+    orbit.target.x + orbit.r * sp * Math.sin(orbit.theta),
+    orbit.target.y + orbit.r * Math.cos(orbit.phi),
+    orbit.target.z + orbit.r * sp * Math.cos(orbit.theta));
+  const gmin = heightAt(camera.position.x, camera.position.z) + 1.0;
+  if (camera.position.y < gmin) camera.position.y = gmin;
+  camera.lookAt(orbit.target);
+}
+
+// ---------- Zustand ----------
+const state = {
+  hours: 15.6, season: 'winter', paused: false, dayLen: 180, snow: true, tour: true,
+  glow: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
+};
+const sound = new Soundscape();
+const HUT_CENTER = new THREE.Vector3(0, 1.5, 0);
+const qs = new URLSearchParams(location.search);
+if (qs.has('t')) state.hours = parseFloat(qs.get('t'));
+if (qs.get('season') === 'summer') state.season = 'summer';
+if (qs.has('pause')) state.paused = true;
+if (qs.has('notour')) state.tour = false;
+if (state.tour && !qs.has('view') && !qs.has('nointro')) {
+  state.intro = 0;
+  Object.assign(orbit, { r: INTRO_R, gR: INTRO_R, phi: INTRO_PHI, gPhi: INTRO_PHI });
+}
+if (qs.has('view')) {
+  const [th, ph, r] = qs.get('view').split(',').map(Number);
+  Object.assign(orbit, { theta: th, gTheta: th, phi: ph, gPhi: ph, r, gR: r });
+}
+
+// ---------- Welt aufbauen ----------
+let worldGroup = null, fx = null;
+const loading = document.getElementById('loading');
+const loadMsg = document.getElementById('loadmsg');
+const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+function addGeo(group, res, { cast = true, receive = true } = {}) {
+  if (res.opaque) { const m = new THREE.Mesh(res.opaque, matOpaque); m.castShadow = cast; m.receiveShadow = receive; group.add(m); }
+  if (res.glass) { const m = new THREE.Mesh(res.glass, matGlass); m.receiveShadow = receive; group.add(m); }
+  if (res.water) { const m = new THREE.Mesh(res.water, matWater); m.receiveShadow = true; group.add(m); }
+}
+
+async function build(season) {
+  state.building = true;
+  loading.classList.add('show');
+  const t0 = performance.now();
+  const step = async (msg) => { loadMsg.textContent = msg; await frame(); };
+  const group = new THREE.Group();
+
+  await step('Karlshütte zimmern …');
+  const hut = buildHut(season);
+  addGeo(group, meshGrid(hut.grid));
+
+  await step('Gelände, Bach und Forstweg anlegen …');
+  const sites = treeSites();
+  const world = buildWorld(season, sites);
+  await step('Voxel verbinden …');
+  addGeo(group, meshGrid(world.grid));
+  const tWorld = performance.now();
+
+  await step('Fernwald pflanzen …');
+  const far = buildFar(season);
+  addGeo(group, meshGrid(far.grid), { cast: false, receive: true });
+
+  heightAt = (x, z) => (inInner(x, z, 0.5) ? world.groundAt(x, z) : far.heightAt(x, z));
+
+  await step('Horizont auffalten …');
+  addGeo(group, meshGrid(buildHorizon(season).grid), { cast: false, receive: false });
+
+  // Baumvarianten (LOD nach Entfernung) per Instancing
+  await step('Fichten wachsen lassen …');
+  const nearSet = new Set(world.near);
+  const LODS = [
+    { voxel: 0.5, maxD: 48, cast: true },
+    { voxel: 1, maxD: 105, cast: false },
+    { voxel: 2, maxD: 1e9, cast: false },
+  ];
+  const buckets = LODS.map(() => Array.from({ length: 6 }, () => []));
+  for (const s of sites) {
+    if (nearSet.has(s)) continue;
+    if (s.d < NEAR_TREE_R && inInner(s.x, s.z, 4)) continue;
+    const li = LODS.findIndex((l) => s.d < l.maxD);
+    buckets[li][s.v].push(s);
+  }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  let treeCount = 0;
+  LODS.forEach((L, li) => {
+    for (let v = 0; v < 6; v++) {
+      const list = buckets[li][v];
+      if (!list.length) continue;
+      const geo = meshGrid(treeVariant(v, L.voxel, season).grid).opaque;
+      const im = new THREE.InstancedMesh(geo, matOpaque, list.length);
+      list.forEach((s, i) => {
+        const sc = s.young ? 0.35 + s.s * 0.2 : 0.72 + s.s * 0.5;
+        q.setFromAxisAngle(up, s.rot * Math.PI / 2);
+        m4.compose(new THREE.Vector3(s.x, heightAt(s.x, s.z) - 0.1, s.z), q, new THREE.Vector3(sc, sc, sc));
+        im.setMatrixAt(i, m4);
+      });
+      im.castShadow = L.cast; im.receiveShadow = true;
+      im.computeBoundingSphere();
+      group.add(im);
+      treeCount += list.length;
+    }
+  });
+
+  // Alte Welt entsorgen
+  if (worldGroup) {
+    scene.remove(worldGroup);
+    worldGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  }
+  worldGroup = group;
+  scene.add(group);
+
+  // Effekte und Lichter
+  if (!fx) {
+    fx = {
+      smoke: new Smoke(scene, hut.anchors.chimney),
+      fire: new Fire(scene, world.firePit),
+      snow: new Snowfall(scene),
+      flies: new Fireflies(scene),
+      windows: hut.anchors.windowLights.map((p) => {
+        const l = new THREE.PointLight(0xffa04a, 0, 8, 1.7);
+        l.position.set(...p); scene.add(l); return l;
+      }),
+      lantern: (() => { const l = new THREE.PointLight(0xffb45e, 0, 5, 1.8); l.position.set(...hut.anchors.lantern); l.position.z += 0.25; scene.add(l); return l; })(),
+    };
+  }
+  state.firePos = world.firePit;
+  console.info(`[karlshuette] Welt gebaut (${season}) in ${(performance.now() - t0).toFixed(0)} ms, Detailwelt ${(tWorld - t0).toFixed(0)} ms, ${treeCount} Instanz-Bäume, ${world.near.length} Detail-Bäume`);
+  state.season = season;
+  loading.classList.remove('show');
+  state.building = false;
+  window.__ready = true;
+}
+
+// ---------- Tageslauf ----------
+const wind = new THREE.Vector3(0.35, 0, 0.12);
+function phaseName(h, alt) {
+  if (alt < -6) return h > 12 ? 'Nacht' : h < 3 ? 'Nacht' : 'vor Tagesanbruch';
+  if (alt < 0) return h < 12 ? 'Morgendämmerung' : 'Abenddämmerung';
+  if (alt < 6) return h < 12 ? 'Sonnenaufgang' : 'Sonnenuntergang';
+  if (h < 10) return 'Morgen';
+  if (h < 11.5) return 'Vormittag';
+  if (h < 13.5) return 'Mittag';
+  return h < 17 ? 'Nachmittag' : 'Abend';
+}
+const fmt = (h) => { const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 60); return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
+
+const ui = {
+  clock: document.getElementById('clock'), phase: document.getElementById('phase'), slider: document.getElementById('time'),
+  play: document.getElementById('play'), month: document.getElementById('month'),
+};
+function inRange(h, a, b) { return a <= b ? h >= a && h < b : h >= a || h < b; }
+
+const clock = new THREE.Clock();
+let elapsed = 0, fpsAcc = 0, fpsN = 0;
+window.__fps = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  elapsed += dt;
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 1) { window.__fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
+  if (!state.paused && !state.building) state.hours = (state.hours + dt * 24 / state.dayLen) % 24;
+  const h = state.hours;
+  const winter = state.season === 'winter';
+
+  updateCamera(dt, elapsed);
+  const { sun, moon, at } = sky.update(h, state.season, dt, elapsed, camera.position);
+
+  // Licht
+  const sunI = 3.1 * smoothstep(-1.2, 7, sun.alt);
+  const moonI = 1.25 * (1 - smoothstep(-7, -1.5, sun.alt)) * smoothstep(-3, 12, moon.alt);
+  const useSun = sun.alt > -1.6;
+  const dir = useSun ? sun.dir : moon.dir;
+  key.position.copy(orbit.target).addScaledVector(dir, 120);
+  key.target.position.copy(orbit.target);
+  key.intensity = useSun ? sunI : moonI;
+  if (useSun) key.color.copy(at.sunCol); else key.color.setHex(0xa9c1ff);
+  key.castShadow = key.intensity > 0.02;
+  hemi.color.copy(at.hemi);
+  hemi.groundColor.copy(at.hemi).multiplyScalar(winter ? 0.75 : 0.45);
+  hemi.intensity = at.hemiI;
+  scene.fog.color.copy(at.hor).lerp(at.zen, 0.15);
+  scene.fog.density = lerp(0.0026, 0.0042, 1 - smoothstep(-8, 8, sun.alt));
+  renderer.toneMappingExposure = lerp(1.45, 1.0, smoothstep(-10, 2, sun.alt));
+
+  // Hüttenleben: Licht an, Ofen, Lagerfeuer
+  const lightsOn = sun.alt < 4 && (inRange(h, 15.5, 0.8) || inRange(h, 6.2, 9.5));
+  state.glow += ((lightsOn ? 1 : 0) - state.glow) * Math.min(1, dt * 1.5);
+  const flick = 0.93 + 0.05 * Math.sin(elapsed * 9.1) + 0.03 * Math.sin(elapsed * 23.7);
+  matGlass.emissiveIntensity = state.glow * 1.25 * flick;
+  if (fx) {
+    fx.windows.forEach((l) => { l.intensity = state.glow * 9 * flick; });
+    fx.lantern.intensity = state.glow * 3.5 * flick;
+    const fireOn = winter ? inRange(h, 16.3, 22.5) : inRange(h, 19.8, 23.9);
+    fx.fire.update(dt, fireOn, elapsed, wind);
+    const smokeRate = (winter ? 3 : 1.2) + state.glow * 3 + (inRange(h, 6.5, 9) ? 2 : 0);
+    fx.smoke.update(dt, smokeRate, wind);
+    const snowDensity = winter && state.snow ? 0.35 + 0.3 * Math.sin(elapsed * 0.05) : 0;
+    fx.snow.update(elapsed, orbit.target, clamp(at.hemiI * 0.9 + sunI * 0.08, 0.25, 1.2), snowDensity, wind);
+    fx.flies.update(elapsed, !winter ? 1 - smoothstep(-6, -1, sun.alt) : 0);
+  }
+  wind.x = 0.35 + 0.15 * Math.sin(elapsed * 0.13);
+  wind.z = 0.12 + 0.1 * Math.sin(elapsed * 0.07);
+  matWater.emissiveIntensity = 0.04 + 0.03 * Math.sin(elapsed * 2.3);
+
+  // Klang
+  if (fx) sound.update({
+    dt, season: state.season, hours: h, sunAlt: sun.alt, camera, camPos: camera.position,
+    camDist: camera.position.distanceTo(HUT_CENTER), firePos: state.firePos, fireLevel: fx.fire.level,
+  });
+
+  // UI
+  ui.clock.textContent = fmt(h);
+  ui.phase.textContent = phaseName(h, sun.alt);
+  if (!ui.slider.matches(':active')) ui.slider.value = h;
+
+  renderer.render(scene, camera);
+}
+
+// ---------- UI ----------
+ui.slider.addEventListener('input', () => { state.hours = parseFloat(ui.slider.value); });
+ui.play.addEventListener('click', () => { state.paused = !state.paused; ui.play.textContent = state.paused ? '▶' : '❚❚'; ui.play.title = state.paused ? 'Weiter' : 'Anhalten'; });
+document.querySelectorAll('#speed button').forEach((b) => b.addEventListener('click', () => {
+  state.dayLen = parseFloat(b.dataset.s);
+  document.querySelectorAll('#speed button').forEach((x) => x.classList.toggle('on', x === b));
+}));
+document.querySelectorAll('#season button').forEach((b) => b.addEventListener('click', async () => {
+  if (state.building || b.dataset.v === state.season) return;
+  document.querySelectorAll('#season button').forEach((x) => x.classList.toggle('on', x === b));
+  ui.month.textContent = b.dataset.v === 'winter' ? 'Januar' : 'Juli';
+  document.getElementById('snow').disabled = b.dataset.v !== 'winter';
+  await build(b.dataset.v);
+}));
+const toggle = (id, keyName) => {
+  const el = document.getElementById(id);
+  el.addEventListener('click', () => { state[keyName] = !state[keyName]; el.classList.toggle('on', state[keyName]); });
+  el.classList.toggle('on', state[keyName]);
+};
+toggle('snow', 'snow');
+// Ton: Browser erlauben Audio erst nach einer Nutzeraktion
+const soundBtn = document.getElementById('sound'), soundCta = document.getElementById('soundcta');
+const syncSound = () => {
+  const waiting = state.sound && !sound.active;          // Ton gewünscht, aber vom Browser noch nicht freigegeben
+  soundBtn.classList.toggle('on', state.sound && !waiting);
+  soundBtn.classList.toggle('attention', waiting);
+  soundBtn.textContent = waiting ? '🔈 Ton einschalten' : state.sound ? '♪ Ton an' : '♪ Ton aus';
+  soundBtn.title = waiting ? 'Browser spielen Ton erst nach einem Klick ab' : '';
+  soundCta.classList.toggle('gone', !waiting);
+};
+const enableSound = () => { state.sound = true; sound.start(); setTimeout(syncSound, 250); };
+const unlock = (e) => {
+  if (e.target === soundBtn || soundCta.contains(e.target)) return;
+  if (state.sound && !sound.active) sound.start();
+  setTimeout(syncSound, 300);
+};
+window.addEventListener('pointerdown', unlock, true);
+window.addEventListener('keydown', unlock, true);
+soundCta.addEventListener('click', enableSound);
+soundBtn.addEventListener('click', () => {
+  if (state.sound && !sound.active) return enableSound();
+  state.sound = !state.sound;
+  if (state.sound) sound.start(); else sound.stop();
+  setTimeout(syncSound, 250);
+});
+if (qs.has('mute')) state.sound = false;
+syncSound();
+toggle('tour', 'tour');
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); ui.play.click(); }
+  if (e.key === 'n') state.hours = 21;
+  if (e.key === 't') state.hours = 12;
+});
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+window.__state = state;
+window.__dbg = () => { const { sun, moon } = celestial(state.hours, state.season); return { sun: sun.alt, moon: moon.alt, key: key.intensity, hemi: hemi.intensity }; };
+window.__orbit = orbit;
+window.__sound = sound;
+
+// Diskette: ZIP mit den Fotos (vom Build-Skript eingetragen)
+{
+  const zip = window.__photoZip, a = document.getElementById('floppy'), cap = document.getElementById('floppycap'), toast = document.getElementById('toast');
+  const show = (msg) => { toast.textContent = msg; toast.classList.add('show'); clearTimeout(show.t); show.t = setTimeout(() => toast.classList.remove('show'), 5000); };
+  if (zip && zip.protected) {
+    // Server-Variante: Passwort abfragen, prüfen, dann per POST herunterladen
+    const modal = document.getElementById('pwmodal'), form = document.getElementById('pwform'), pw = document.getElementById('pw');
+    const err = document.getElementById('pwerr'), ok = document.getElementById('pwok'), box = form;
+    const mb = zip.mb.toLocaleString('de-DE');
+    cap.textContent = `${zip.count} Fotos · ${mb} MB · 🔒`;
+    a.removeAttribute('download'); a.href = '#';
+    a.title = `Fotos der Karlshütte (${zip.von} bis ${zip.bis}) – Download mit Passwort`;
+    document.getElementById('pwinfo').textContent = `${zip.count} Fotos, ${mb} MB als ZIP. Bitte Passwort eingeben.`;
+    form.action = zip.file;
+    const close = () => { modal.hidden = true; pw.value = ''; err.textContent = ''; };
+    a.addEventListener('click', (e) => { e.preventDefault(); modal.hidden = false; err.textContent = ''; setTimeout(() => pw.focus(), 30); });
+    document.getElementById('pwcancel').addEventListener('click', close);
+    modal.addEventListener('pointerdown', (e) => { if (e.target === modal) close(); });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) close(); });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      ok.disabled = true; err.textContent = 'Prüfe …';
+      try {
+        const fd = new URLSearchParams(new FormData(form)); fd.append('check', '1');
+        const r = await fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin' });
+        if (r.ok) {
+          err.textContent = '';
+          form.submit();                       // echter POST: Browser lädt den ZIP herunter, Seite bleibt
+          close();
+          show(`Download startet: ${zip.count} Fotos (${mb} MB). Das kann einige Minuten dauern.`);
+        } else {
+          let reason = '';
+          try { reason = (await r.json()).error || ''; } catch { /* keine JSON-Antwort */ }
+          err.textContent = reason === 'passwort' ? 'Falsches Passwort.'
+            : `Seite veraltet oder Serverfehler (${r.status}) – bitte Seite neu laden.`;
+          box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
+          pw.select();
+        }
+      } catch {
+        err.textContent = 'Keine Verbindung zum Server.';
+      } finally { ok.disabled = false; }
+    });
+  } else if (zip) {
+    a.href = zip.file;
+    cap.textContent = `${zip.count} Fotos · ${zip.mb.toLocaleString('de-DE')} MB`;
+    a.title = `Fotos der Karlshütte (${zip.von} bis ${zip.bis}${zip.album ? ', Album „' + zip.album + '“' : ''}${zip.radiusKm ? ', Umkreis ' + zip.radiusKm + ' km' : ''}) als ZIP herunterladen`;
+    a.addEventListener('click', () => show(`Download startet: ${zip.count} Fotos (${zip.mb.toLocaleString('de-DE')} MB)`));
+  } else {
+    cap.textContent = 'noch keine Bilder';
+    a.addEventListener('click', (e) => { e.preventDefault(); show('Für 12/2026 liegen noch keine Fotos der Karlshütte in der Fotos-Mediathek. Nach dem Export (export_photos.py) steht der Download hier bereit.'); });
+  }
+}
+
+// Start
+document.querySelectorAll('#season button').forEach((x) => x.classList.toggle('on', x.dataset.v === state.season));
+ui.month.textContent = state.season === 'winter' ? 'Januar' : 'Juli';
+document.getElementById('snow').disabled = state.season !== 'winter';
+if (state.paused) { ui.play.textContent = '▶'; }
+build(state.season).then(() => { clock.getDelta(); });
+loop();

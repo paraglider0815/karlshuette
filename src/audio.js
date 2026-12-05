@@ -1,0 +1,249 @@
+// Prozedurale Soundkulisse (Web Audio, keine Sounddateien).
+// Abhängig von Jahreszeit, Tageszeit, Zoomstufe (Kameraabstand) und davon, was im Bild ist.
+import * as THREE from 'three';
+import { nearestWater } from 'world';
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+export class Soundscape {
+  constructor() {
+    this.ctx = null; this.running = false; this.enabled = true;
+    this.next = {}; this.events = {}; this.gust = 0.5; this.gustTarget = 0.5; this.v = new THREE.Vector3();
+  }
+
+  get active() { return this.running && this.ctx && this.ctx.state === 'running'; }
+
+  start() {
+    if (!this.ctx) this._init();
+    this.ctx.resume();
+    this.running = true;
+    this.master.gain.setTargetAtTime(0.85, this.ctx.currentTime, 0.8);
+  }
+
+  stop() {
+    if (!this.ctx) return;
+    this.running = false;
+    this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25);
+  }
+
+  _init() {
+    const ctx = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    this.master = ctx.createGain(); this.master.gain.value = 0;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.3;
+    this.master.connect(comp).connect(ctx.destination);
+    this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 2048; comp.connect(this.analyser);
+
+    // Rauschquellen
+    const len = ctx.sampleRate * 3;
+    this.white = ctx.createBuffer(1, len, ctx.sampleRate);
+    this.brown = ctx.createBuffer(1, len, ctx.sampleRate);
+    const w = this.white.getChannelData(0), b = this.brown.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      w[i] = Math.random() * 2 - 1;
+      last = (last + 0.02 * w[i]) / 1.02; b[i] = last * 3.5;
+    }
+    const loop = (buf) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start(0, Math.random() * 2); return s; };
+    const gain = (v = 0) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    const filt = (type, f, q = 1) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
+
+    // Wind (tief, böig) und Rauschen in Nadeln/Blättern (hoch)
+    this.windF = filt('bandpass', 400, 0.6);
+    this.windG = gain();
+    loop(this.brown).connect(this.windF).connect(this.windG).connect(this.master);
+    this.rustleF = filt('bandpass', 3200, 0.5);
+    this.rustleG = gain();
+    loop(this.white).connect(filt('highpass', 1800)).connect(this.rustleF).connect(this.rustleG).connect(this.master);
+
+    // Bach: mehrere springende Bandpässe ergeben das Plätschern
+    this.streamG = gain(); this.streamPan = ctx.createStereoPanner();
+    this.streamG.connect(this.streamPan).connect(this.master);
+    this.bubbles = [700, 1300, 2100, 3300].map((f) => {
+      const bp = filt('bandpass', f, 9); const g = gain(0.5);
+      loop(this.white).connect(bp).connect(g).connect(this.streamG);
+      return { bp, g, base: f };
+    });
+    const rumble = filt('lowpass', 380); const rg = gain(0.6);
+    loop(this.brown).connect(rumble).connect(rg).connect(this.streamG);
+
+    // Feuer: tiefes Fauchen + geplante Knackser
+    this.fireG = gain(); this.firePan = ctx.createStereoPanner();
+    this.fireG.connect(this.firePan).connect(this.master);
+    const roar = filt('lowpass', 220); const roarG = gain(0.7);
+    loop(this.brown).connect(roar).connect(roarG).connect(this.fireG);
+    this.fireBus = gain(1); this.fireBus.connect(this.fireG);
+
+    // Grillen (Sommernacht): amplitudenmodulierter Sinus, mehrere Tiere
+    this.cricketG = gain();
+    this.cricketG.connect(this.master);
+    this.crickets = [4300, 4650, 4950].map((f, i) => {
+      const o = ctx.createOscillator(); o.frequency.value = f;
+      const am = gain(0); const mod = ctx.createOscillator(); mod.type = 'square'; mod.frequency.value = 26 + i * 3;
+      const depth = gain(0.5); mod.connect(depth).connect(am.gain);
+      const env = gain(0); const pan = ctx.createStereoPanner(); pan.pan.value = [-0.7, 0.2, 0.8][i];
+      o.connect(am).connect(env).connect(pan).connect(this.cricketG);
+      o.start(); mod.start();
+      return { env };
+    });
+  }
+
+  // Pegel (dBFS) und Lautstärken der Schichten – für Tests
+  debug() {
+    if (!this.analyser) return null;
+    const a = new Float32Array(this.analyser.fftSize); this.analyser.getFloatTimeDomainData(a);
+    let sum = 0; for (const x of a) sum += x * x;
+    const g = (n) => +n.gain.value.toFixed(4);
+    let peak = 0; for (const x of a) peak = Math.max(peak, Math.abs(x));
+    return { state: this.ctx.state, events: { ...this.events }, peak: +peak.toFixed(3), dB: +(10 * Math.log10(sum / a.length + 1e-12)).toFixed(1),
+      wind: g(this.windG), rustle: g(this.rustleG), stream: g(this.streamG), fire: g(this.fireG), crickets: g(this.cricketG) };
+  }
+
+  // --- Einzelereignisse ---
+  _voice(pan, vol) {
+    const ctx = this.ctx; const p = ctx.createStereoPanner(); p.pan.value = clamp(pan, -1, 1);
+    const g = ctx.createGain(); g.gain.value = vol; g.connect(p).connect(this.master); return g;
+  }
+  _tone(dest, t, f0, f1, dur, vol, type = 'sine', vib = 0) {
+    const ctx = this.ctx; const o = ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+    if (vib) { const l = ctx.createOscillator(); l.frequency.value = 28; const lg = ctx.createGain(); lg.gain.value = vib; l.connect(lg).connect(o.frequency); l.start(t); l.stop(t + dur + 0.05); }
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.3));
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    o.connect(g).connect(dest); o.start(t); o.stop(t + dur + 0.05);
+  }
+  _noise(dest, t, dur, vol, type, f, q = 1, buf = this.white) {
+    const ctx = this.ctx; const s = ctx.createBufferSource(); s.buffer = buf;
+    const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    s.connect(fl).connect(g).connect(dest); s.start(t, Math.random() * 2, dur + 0.05);
+  }
+
+  bird(kind, vol) {
+    this.events[kind] = (this.events[kind] || 0) + 1;
+    const t = this.ctx.currentTime + 0.05, d = this._voice(rand(-0.9, 0.9), vol);
+    if (kind === 'tit') {                     // Kohlmeise "zi-zi-bä"
+      const n = 2 + Math.floor(rand(0, 3));
+      for (let i = 0; i < n; i++) { const s = t + i * 0.32; this._tone(d, s, 7200, 6900, 0.09, 0.35); this._tone(d, s + 0.13, 4600, 4300, 0.13, 0.32); }
+    } else if (kind === 'chaffinch') {        // Buchfink: fallender Triller + Schnörkel
+      const n = 9 + Math.floor(rand(0, 5));
+      for (let i = 0; i < n; i++) { const f = 5400 - i * 190; this._tone(d, t + i * 0.065, f, f * 0.9, 0.055, 0.3); }
+      this._tone(d, t + n * 0.065 + 0.03, 3400, 6200, 0.18, 0.35);
+    } else if (kind === 'blackbird') {        // Amsel: flötend
+      let s = t; const n = 4 + Math.floor(rand(0, 4));
+      for (let i = 0; i < n; i++) { const f = rand(1700, 3200), dur = rand(0.12, 0.28); this._tone(d, s, f, f * rand(0.85, 1.2), dur, 0.38, 'sine', rand(10, 60)); s += dur + rand(0.03, 0.09); }
+    } else if (kind === 'robin') {            // Rotkehlchen: hohe, perlende Phrasen
+      let s = t; const n = 6 + Math.floor(rand(0, 6));
+      for (let i = 0; i < n; i++) { const f = rand(3800, 8200), dur = rand(0.04, 0.12); this._tone(d, s, f, f * rand(0.8, 1.25), dur, 0.25); s += dur + 0.02; }
+    } else if (kind === 'raven') {            // Kolkrabe "krok"
+      const n = 1 + Math.floor(rand(0, 3));
+      for (let i = 0; i < n; i++) {
+        const s = t + i * 0.45; const o = this.ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(360, s); o.frequency.linearRampToValueAtTime(300, s + 0.2);
+        const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 2.5;
+        const g = this.ctx.createGain(); g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.5, s + 0.02); g.gain.exponentialRampToValueAtTime(0.001, s + 0.22);
+        o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + 0.25);
+      }
+    } else if (kind === 'woodpecker') {       // Buntspecht trommelt
+      const n = 14 + Math.floor(rand(0, 8));
+      for (let i = 0; i < n; i++) this._noise(d, t + i * (0.052 + i * 0.0012), 0.03, 0.55 * (1 - i / (n * 1.4)), 'bandpass', 1300, 4);
+    } else if (kind === 'owl') {              // Waldkauz "huu … hu-hu-huuuu"
+      this._tone(d, t, 440, 400, 0.7, 0.32, 'sine', 6);
+      const s = t + 2.2;
+      this._tone(d, s, 420, 410, 0.12, 0.22); this._tone(d, s + 0.25, 420, 410, 0.12, 0.22);
+      this._tone(d, s + 0.55, 430, 380, 0.9, 0.3, 'sine', 9);
+    } else if (kind === 'snowplop') {         // Schnee rutscht vom Ast
+      this._noise(d, t, 0.35, 0.5, 'lowpass', 500, 0.7, this.brown);
+      this._noise(d, t + 0.02, 0.2, 0.18, 'bandpass', 1500, 1.2);
+    }
+  }
+
+  _crackle(vol) {
+    const t = this.ctx.currentTime + rand(0.01, 0.05);
+    if (Math.random() < 0.12) this._noise(this.fireBus, t, rand(0.05, 0.1), vol * 1.3, 'bandpass', rand(600, 1100), 1.5);
+    else this._noise(this.fireBus, t, rand(0.005, 0.025), vol * rand(0.3, 1), 'highpass', rand(1800, 4000), 0.8);
+  }
+
+  // Sichtbarkeit/Panorama eines Punktes: 1 im Bild, gedämpft außerhalb
+  _view(camera, p) {
+    this.v.copy(p).project(camera);
+    const behind = this.v.z > 1;
+    const inView = !behind && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
+    return { f: inView ? 1 : 0.55, pan: clamp((behind ? -this.v.x : this.v.x) * 0.85, -0.95, 0.95) };
+  }
+
+  _due(key, now, min, max) {
+    if (this.next[key] === undefined) this.next[key] = now + rand(min * 0.3, max * 0.6);
+    if (now < this.next[key]) return false;
+    this.next[key] = now + rand(min, max);
+    return true;
+  }
+
+  update(s) {
+    if (!this.active) return;
+    const ctx = this.ctx, now = ctx.currentTime, T = 0.4;
+    const winter = s.season === 'winter';
+    const day = sstep(-6, 4, s.sunAlt), night = 1 - day;
+    // Zoom: 0 = nah an der Hütte, 1 = weit draußen
+    const far = sstep(14, 70, s.camDist);
+    const near = 1 - far;
+
+    // Böen
+    if (Math.random() < 0.01) this.gustTarget = rand(0.2, 1);
+    this.gust += (this.gustTarget - this.gust) * 0.02;
+    const windBase = winter ? 0.32 : 0.2;
+    this.windG.gain.setTargetAtTime(windBase * (0.35 + 0.9 * far) * (0.4 + this.gust), now, T);
+    this.windF.frequency.setTargetAtTime(220 + this.gust * 380 + far * 120, now, T);
+    this.rustleG.gain.setTargetAtTime((winter ? 0.05 : 0.11) * (0.35 + 0.8 * far) * (0.3 + this.gust), now, T);
+    this.rustleF.frequency.setTargetAtTime(2600 + this.gust * 1600, now, T);
+
+    // Bach (im Winter größtenteils zugefroren)
+    const wp = nearestWater(s.camPos.x, s.camPos.z);
+    const sp = new THREE.Vector3(wp.px, 0, wp.pz);
+    const sd = s.camPos.distanceTo(sp);
+    const sv = this._view(s.camera, sp);
+    this.streamG.gain.setTargetAtTime((winter ? 0.2 : 0.4) * (wp.small ? 0.45 : 1) * sv.f / (1 + (sd / 9) ** 2), now, T);
+    this.streamPan.pan.setTargetAtTime(sv.pan, now, T);
+    for (const b of this.bubbles)
+      if (Math.random() < 0.25) {
+        b.bp.frequency.setTargetAtTime(b.base * rand(0.75, 1.45), now, 0.02);
+        b.g.gain.setTargetAtTime(rand(0.15, 0.9), now, 0.03);
+      }
+
+    // Lagerfeuer
+    const fp = new THREE.Vector3(...s.firePos);
+    const fd = s.camPos.distanceTo(fp);
+    const fv = this._view(s.camera, fp);
+    const fireVol = s.fireLevel * fv.f / (1 + (fd / 8) ** 2);
+    this.fireG.gain.setTargetAtTime(fireVol * 0.9, now, T);
+    this.firePan.pan.setTargetAtTime(fv.pan, now, T);
+    if (fireVol > 0.01 && Math.random() < 0.2 * Math.min(1, s.dt * 60)) this._crackle(0.5);
+
+    // Grillen (Sommernacht)
+    const crick = !winter ? sstep(2, -4, s.sunAlt) : 0;
+    this.cricketG.gain.setTargetAtTime(0.025 * crick * (0.5 + 0.5 * near), now, T);
+    if (crick > 0.01) for (const c of this.crickets)
+      if (Math.random() < 0.06) { c.env.gain.setTargetAtTime(1, now, 0.02); c.env.gain.setTargetAtTime(0, now + rand(0.15, 0.4), 0.03); }
+
+    // Vögel und andere Ereignisse
+    const birdVol = 0.2 * (0.45 + 0.55 * near);
+    if (!winter) {
+      const morning = s.hours < 12;
+      const chorus = morning ? sstep(-8, -1, s.sunAlt) * (1 - sstep(10, 25, s.sunAlt)) : 0;
+      const rate = day * (0.35 + 1.6 * chorus) + chorus * 0.6;
+      if (rate > 0.05 && this._due('bird', now, 1.2 / rate, 4.5 / rate)) {
+        const k = ['chaffinch', 'blackbird', 'tit', 'robin', 'blackbird', 'chaffinch'][Math.floor(rand(0, 6))];
+        this.bird(k, birdVol);
+      }
+      if (day > 0.5 && this._due('wood', now, 25, 60)) this.bird('woodpecker', birdVol * 0.8);
+    } else {
+      if (day > 0.4 && this._due('tit', now, 4, 11)) this.bird(Math.random() < 0.75 ? 'tit' : 'robin', birdVol * 0.8);
+      if (day > 0.4 && this._due('raven', now, 18, 45)) this.bird('raven', birdVol * 0.9);
+      if (this._due('plop', now, 5, 14 - 6 * this.gust)) this.bird('snowplop', 0.12 * (0.4 + 0.6 * near));
+      if (day > 0.6 && this._due('wood', now, 50, 120)) this.bird('woodpecker', birdVol * 0.6);
+    }
+    if (night > 0.7 && this._due('owl', now, 14, 32)) this.bird('owl', 0.16 * (0.5 + 0.5 * near));
+  }
+}

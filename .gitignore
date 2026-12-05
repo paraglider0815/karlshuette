@@ -1,0 +1,7 @@
+# Build-Ausgaben und Foto-ZIP (privat, groß)
+dist/
+backup/
+*.zip
+# System
+.DS_Store
+__pycache__/

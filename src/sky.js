@@ -1,0 +1,173 @@
+// Himmel, Sonne/Mond (echter Sonnenstand für 48,44° N / 8,27° O), Sterne, Wolken, Lichtstimmung.
+import * as THREE from 'three';
+import { rng, clamp, lerp, smoothstep } from 'voxel';
+import { realDirToScene } from 'geo';
+
+const LAT = 48.4366 * Math.PI / 180;
+const NOON = 12 + (15 - 8.271) / 15 - 0.15; // wahre Ortszeit (MEZ), inkl. Zeitgleichung grob
+
+function dirFrom(hourAngle, decl) {
+  const sinAlt = Math.sin(LAT) * Math.sin(decl) + Math.cos(LAT) * Math.cos(decl) * Math.cos(hourAngle);
+  const alt = Math.asin(clamp(sinAlt, -1, 1));
+  const cosAz = (Math.sin(decl) - sinAlt * Math.sin(LAT)) / (Math.cos(alt) * Math.cos(LAT) + 1e-9);
+  let az = Math.acos(clamp(cosAz, -1, 1));
+  if (Math.sin(hourAngle) > 0) az = Math.PI * 2 - az;
+  // real: Ost/Süd -> Szene (die Szene ist um die Hütte gedreht, Türseite zeigt nach NNO)
+  const [sx, sz] = realDirToScene(Math.sin(az) * Math.cos(alt), -Math.cos(az) * Math.cos(alt));
+  return { dir: new THREE.Vector3(sx, Math.sin(alt), sz), alt: alt * 180 / Math.PI };
+}
+
+export function celestial(hours, season) {
+  const decl = (season === 'winter' ? -20.6 : 21.8) * Math.PI / 180;
+  const H = (hours - NOON) * 15 * Math.PI / 180;
+  const sun = dirFrom(H, decl);
+  const moon = dirFrom(H + Math.PI - 0.35, -decl * 0.9); // ungefähr Vollmond
+  return { sun, moon };
+}
+
+// Farb-Keyframes nach Sonnenhöhe (Grad)
+const KEYS = [
+  { a: -90, zen: 0x02040c, hor: 0x070c1c, hemi: 0x34467c, hemiI: 0.62, stars: 1 },
+  { a: -16, zen: 0x03060f, hor: 0x0b1428, hemi: 0x34467c, hemiI: 0.62, stars: 1 },
+  { a: -10, zen: 0x0b1432, hor: 0x1f2a52, hemi: 0x384a80, hemiI: 0.6, stars: 0.75 },
+  { a: -4.5, zen: 0x1c2a58, hor: 0x8c5b6c, hemi: 0x45507a, hemiI: 0.55, stars: 0.2 },
+  { a: 0, zen: 0x33508c, hor: 0xf08a52, hemi: 0x7a7f9a, hemiI: 0.75, stars: 0 },
+  { a: 5, zen: 0x3e69aa, hor: 0xf4b27c, hemi: 0x9fb0cc, hemiI: 0.95, stars: 0 },
+  { a: 12, zen: 0x3a72c4, hor: 0xc6dbef, hemi: 0xb4c8e4, hemiI: 1.1, stars: 0 },
+  { a: 35, zen: 0x2d68cc, hor: 0xbcd6f0, hemi: 0xbad0ec, hemiI: 1.2, stars: 0 },
+  { a: 90, zen: 0x2d68cc, hor: 0xbcd6f0, hemi: 0xbad0ec, hemiI: 1.2, stars: 0 },
+];
+const tmpA = new THREE.Color(), tmpB = new THREE.Color();
+function lerpHex(out, a, b, t) { tmpA.setHex(a); tmpB.setHex(b); return out.copy(tmpA).lerp(tmpB, t); }
+
+export function atmosphere(sunAlt) {
+  let i = 0;
+  while (i < KEYS.length - 2 && sunAlt > KEYS[i + 1].a) i++;
+  const A = KEYS[i], B = KEYS[i + 1];
+  const t = clamp((sunAlt - A.a) / (B.a - A.a), 0, 1);
+  const zen = lerpHex(new THREE.Color(), A.zen, B.zen, t);
+  const hor = lerpHex(new THREE.Color(), A.hor, B.hor, t);
+  const hemi = lerpHex(new THREE.Color(), A.hemi, B.hemi, t);
+  const sunCol = new THREE.Color();
+  if (sunAlt < 2) sunCol.setHex(0xff7a3a);
+  else if (sunAlt < 10) lerpHex(sunCol, 0xff9450, 0xffcf9a, (sunAlt - 2) / 8);
+  else lerpHex(sunCol, 0xffcf9a, 0xfff2e2, clamp((sunAlt - 10) / 20, 0, 1));
+  return { zen, hor, hemi, hemiI: lerp(A.hemiI, B.hemiI, t), stars: lerp(A.stars, B.stars, t), sunCol };
+}
+
+export class Sky {
+  constructor(scene) {
+    this.uniforms = {
+      uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() },
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
+      uSunCol: { value: new THREE.Color() }, uSunVis: { value: 1 }, uMoonVis: { value: 0 }, uGlow: { value: 1 },
+    };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+      vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
+      fragmentShader: `
+        varying vec3 vDir;
+        uniform vec3 uZen, uHor, uSunDir, uMoonDir, uSunCol; uniform float uSunVis, uMoonVis, uGlow;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+        void main(){
+          vec3 d = normalize(vDir);
+          float t = pow(clamp(d.y, 0.0, 1.0), 0.42);
+          vec3 col = mix(uHor, uZen, t);
+          if (d.y < 0.0) col = mix(uHor, uHor * 0.45, clamp(-d.y * 3.0, 0.0, 1.0));
+          float sd = max(dot(d, uSunDir), 0.0);
+          col += uSunCol * (pow(sd, 5.0) * 0.32 + pow(sd, 48.0) * 0.5) * uGlow * (1.0 - t * 0.55);
+          col += uSunCol * smoothstep(0.99965, 0.99985, sd) * 7.0 * uSunVis;
+          float md = dot(d, uMoonDir);
+          if (md > 0.9993) {
+            vec3 e1 = normalize(cross(uMoonDir, vec3(0.0,1.0,0.0)));
+            vec3 e2 = cross(e1, uMoonDir);
+            vec2 q = vec2(dot(d,e1), dot(d,e2)) * 2400.0;
+            float crater = h(floor(q*0.9)) * 0.18 + h(floor(q*0.35)) * 0.12;
+            col += vec3(0.88,0.9,0.96) * (1.0 - crater) * smoothstep(0.99962, 0.99972, md) * 1.6 * uMoonVis;
+          }
+          col += vec3(0.32,0.38,0.55) * pow(max(md,0.0), 160.0) * 0.6 * uMoonVis;
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), mat);
+    this.dome.frustumCulled = false;
+    this.dome.renderOrder = -10;
+    scene.add(this.dome);
+
+    // Sterne (drehen sich um den Himmelspol)
+    const R = rng(3), N = 2600, pos = new Float32Array(N * 3), rnd = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const u = R() * 2 - 1, a = R() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+      pos.set([Math.cos(a) * s * 900, u * 900, Math.sin(a) * s * 900], i * 3);
+      rnd[i] = R();
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    sg.setAttribute('aR', new THREE.BufferAttribute(rnd, 1));
+    this.starU = { uI: { value: 0 }, uT: { value: 0 }, uPR: { value: Math.min(2, window.devicePixelRatio) } };
+    const sm = new THREE.ShaderMaterial({
+      uniforms: this.starU, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute float aR; uniform float uT, uPR; varying float vA; varying vec3 vC;
+        void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mv;
+          float tw = 0.65 + 0.35 * sin(uT * (2.0 + aR * 5.0) + aR * 60.0);
+          vA = tw * (aR > 0.93 ? 1.0 : 0.25 + aR * 0.7);
+          vC = aR > 0.97 ? vec3(1.0,0.85,0.7) : aR < 0.06 ? vec3(0.75,0.85,1.0) : vec3(1.0);
+          gl_PointSize = (aR > 0.985 ? 3.0 : aR > 0.9 ? 2.0 : 1.4) * uPR; }`,
+      fragmentShader: `uniform float uI; varying float vA; varying vec3 vC;
+        void main(){ gl_FragColor = vec4(vC * vA * uI, 1.0); }`,
+    });
+    this.stars = new THREE.Points(sg, sm);
+    this.stars.frustumCulled = false;
+    this.starPivot = new THREE.Group();
+    this.starPivot.add(this.stars);
+    scene.add(this.starPivot);
+    const [px, pz] = realDirToScene(0, -Math.cos(LAT));   // Himmelspol im Norden
+    this.polar = new THREE.Vector3(px, Math.sin(LAT), pz).normalize();
+
+    // Voxel-Wolken
+    const CR = rng(8), boxes = [];
+    for (let c = 0; c < 16; c++) {
+      const cx = (CR() - 0.5) * 700, cz = (CR() - 0.5) * 700, cy = 110 + CR() * 50;
+      const n = 6 + Math.floor(CR() * 10);
+      for (let i = 0; i < n; i++)
+        boxes.push([cx + (CR() - 0.5) * 60, cy + (CR() - 0.5) * 6, cz + (CR() - 0.5) * 30, 14 + CR() * 20, 5 + CR() * 4, 10 + CR() * 14]);
+    }
+    const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.88 });
+    this.clouds = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cm, boxes.length);
+    const m = new THREE.Matrix4();
+    this.cloudData = boxes;
+    boxes.forEach((b, i) => { m.makeScale(b[3], b[4], b[5]); m.setPosition(b[0], b[1], b[2]); this.clouds.setMatrixAt(i, m); });
+    this.clouds.frustumCulled = false;
+    scene.add(this.clouds);
+    this.cloudShift = 0;
+  }
+
+  update(hours, season, dt, elapsed, camPos) {
+    const { sun, moon } = celestial(hours, season);
+    const at = atmosphere(sun.alt);
+    const u = this.uniforms;
+    u.uZen.value.copy(at.zen); u.uHor.value.copy(at.hor);
+    u.uSunDir.value.copy(sun.dir); u.uMoonDir.value.copy(moon.dir);
+    u.uSunCol.value.copy(at.sunCol);
+    u.uSunVis.value = smoothstep(-1.2, 0.6, sun.alt);
+    u.uGlow.value = smoothstep(-12, -2, sun.alt) * (1 - 0.6 * smoothstep(15, 40, sun.alt));
+    u.uMoonVis.value = smoothstep(-3, 3, moon.alt) * (1 - 0.85 * smoothstep(-4, 6, sun.alt));
+    this.dome.position.copy(camPos);
+    this.starPivot.position.copy(camPos);
+    this.starPivot.quaternion.setFromAxisAngle(this.polar, (hours / 24) * Math.PI * 2);
+    this.starU.uI.value = at.stars;
+    this.starU.uT.value = elapsed;
+    // Wolken treiben
+    this.cloudShift += dt * 2.2;
+    const m = new THREE.Matrix4();
+    this.cloudData.forEach((b, i) => {
+      const x = ((b[0] + this.cloudShift + 400) % 800) - 400;
+      m.makeScale(b[3], b[4], b[5]); m.setPosition(x + camPos.x, b[1], b[2] + camPos.z); this.clouds.setMatrixAt(i, m);
+    });
+    this.clouds.instanceMatrix.needsUpdate = true;
+    this.clouds.material.opacity = 0.35 + 0.5 * smoothstep(-10, 5, sun.alt);
+    return { sun, moon, at };
+  }
+}
