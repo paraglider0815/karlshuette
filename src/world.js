@@ -62,6 +62,8 @@ export function openness(x, z) {
   o = Math.max(o, 1 - smoothstep(5.5, 8, capsule(x, z, -35, 4.5, 26, 7.5)));           // entlang des Erdwegs
   o = Math.max(o, 1 - smoothstep(0.75, 1.1, ell(x, z, 19, 10, 11, 8)));               // Wiese beim Schopf
   o = Math.max(o, 1 - smoothstep(4.5, 6.5, Math.hypot(x - KLO.c[0], z - KLO.c[1])));
+  o = Math.max(o, 0.6 * (1 - smoothstep(0.7, 1.0, ell(x, z, -2, -8, 17, 4))));        // Böschung: Gestrüpp, keine hohen Bäume
+  o = Math.max(o, 1 - smoothstep(0.7, 1.05, ell(x, z, 41, 3, 9, 7.5)));                 // Wegkreuzung mit Holzstapeln
   return o;
 }
 
@@ -315,18 +317,23 @@ export function buildWorld(season, sites) {
   [[-3, -7.4, 0.7, 0.6], [2.5, -7.6, 0.9, 0.7], [-8.5, -7.6, 0.6, 0.5], [7.5, -7.2, 0.8, 0.6], [-6, -9, 1.1, 0.8], [5, -10, 0.9, 0.7], [-1, -4.4, 0.4, 0.3], [11, -4.5, 0.45, 0.35]]
     .forEach(([x, z, r, h]) => rock(x, z, r, h));   // Steine an der Böschung hinter der Hütte
 
-  // --- Feuerstelle (rote Sandsteine, Asche, Holzscheite) vor dem Tisch-Giebel ---
+  // --- Feuerstelle: Ring aus großen roten Buntsandsteinen, Asche, Scheite, Grillrost (Fotos 2024–2026) ---
   {
     const cx = IX(FIRE[0]), cz = IZ(FIRE[1]), y = ground(FIRE[0], FIRE[1]);
     for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) {
       const d = Math.hypot(dx, dz), t = T(cx + dx, cz + dz);
-      if (d < 4.6) g.set(cx + dx, t, cz + dz, K.GROUND, d < 2.6 ? vary(0x2c2623, 0.15, hash3(dx, dz, 1)) : vary(winter ? 0xbfc3c6 : 0x4e3e30, 0.1, hash3(dx, dz, 2)));
-      if (d >= 2.6 && d < 3.8) {
-        const hh = hash3(dx, dz, 3) < 0.45 ? 2 : 1;
-        for (let h = 0; h < hh; h++) g.set(cx + dx, y + h, cz + dz, K.SOLID, vary(hash3(dx, dz, 4) < 0.7 ? 0x8b4636 : 0x6b625c, 0.12, hash3(dx, h, dz)));
-      }
+      if (d < 4.8) g.set(cx + dx, t, cz + dz, K.GROUND, d < 2.6 ? vary(0x2c2623, 0.15, hash3(dx, dz, 1)) : vary(winter ? 0xbfc3c6 : 0x4e3e30, 0.1, hash3(dx, dz, 2)));
+    }
+    for (let i = 0; i < 10; i++) {                                 // 10 Brocken, je ca. 40–50 cm
+      const a = (i / 10) * Math.PI * 2 + hash3(i, 1, 7) * 0.3, rr = 3.3;
+      const sx = cx + Math.round(Math.cos(a) * rr), sz = cz + Math.round(Math.sin(a) * rr);
+      const base = hash3(i, 2, 7) < 0.75 ? 0x8b4636 : 0x6e5f58, h = hash3(i, 3, 7) < 0.5 ? 2 : 1;
+      for (let ox = 0; ox <= 1; ox++) for (let oz = 0; oz <= 1; oz++) for (let oy = 0; oy < h + (ox + oz === 0 ? 1 : 0); oy++)
+        g.set(sx + ox - 1 + (Math.cos(a) > 0 ? 1 : 0), y + oy, sz + oz - 1 + (Math.sin(a) > 0 ? 1 : 0), K.SOLID, vary(base, 0.1, hash3(i, oy, ox + oz * 2)));
     }
     for (let i = -2; i <= 2; i++) { g.set(cx + i, y, cz + (i > 0 ? 1 : 0), K.SOLID, 0x1f1a17); g.set(cx, y, cz + i, K.SOLID, i === 2 ? 0xb08a5e : 0x2a211c); }
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 0; dz++)                // Grillrost auf den Steinen
+      if ((dx + dz) % 2 === 0) g.set(cx + dx, y + 2, cz + dz, K.SOLID, 0x3a3b3d);
   }
 
   // --- Picknickgarnitur (massiv, seitlich vor dem Tisch-Giebel, Richtung Böschung) ---
@@ -371,13 +378,29 @@ export function buildWorld(season, sites) {
       const b = ix + iz * 3;
       let c = vary(hash3(b, 1, 1) < 0.5 ? 0x75644f : 0x8a7660, 0.1, hash3(b, 2, 2));
       if (b % 4 === 0) c = shade(c, 0.75);
-      for (let y = fy; y < roofY; y++) g.set(ix, y, iz, K.WOOD, vary(c, 0.04, hash3(ix, y, iz)));
+      const wall = Math.abs(u) > L / 2 - 0.3 || Math.abs(v) > D / 2 - 0.3;
+      if (!wall) {
+        // innen: Bretterboden, Brennholz gestapelt (hinten hoch, vorn frei), Hackklotz
+        g.set(ix, fy, iz, K.WOOD, vary(0xb08a5e, 0.06, hash3(ix >> 1, fy, iz)));
+        const stackH = vz > -D / 2 + 1.0 ? 7 : 0;
+        for (let y = fy + 1; y <= fy + stackH; y++)
+          g.set(ix, y, iz, K.WOOD, vary(hash3(ix, y, iz) < 0.5 ? 0xd9b27a : 0xa97f4d, 0.12, hash3(ix + 3, y, iz)));
+        for (let y = fy + 7; y < roofY; y++) if (y === roofY - 1 && ix % 2 === 0) g.set(ix, y, iz, K.WOOD, 0x6e5a46);
+        return;
+      }
+      // Wand: senkrechte Bretter, oben Lattung mit Luftspalten (man sieht das Holz durchschimmern)
+      for (let y = fy; y < roofY; y++) {
+        if (y > fy + 5 && (ix + iz) % 3 === 0 && Math.abs(v) <= D / 2 - 0.3 + 1) continue;
+        g.set(ix, y, iz, K.WOOD, vary(c, 0.04, hash3(ix, y, iz)));
+      }
       // Doppeltür auf der Wegseite
       if (vz < -D / 2 + 0.3 && Math.abs(u) < 0.8) {
         for (let y = fy; y <= fy + 7; y++) {
           let dc = vary(0xa98256, 0.07, hash3(ix, y, 5));
           if (y === fy + 1 || y === fy + 6) dc = 0x8d6a45;
           if (Math.abs(u) < 0.13) dc = shade(dc, 0.8);
+          if (u > 0 && Math.abs((y - fy) / 7 - (u / 0.8)) < 0.12) dc = 0x8c6a42;        // Z-Strebe am rechten Flügel
+          if (u < -0.6 && (y === fy + 2 || y === fy + 6)) dc = 0x8e9396;                  // Bänder links
           g.set(ix, y, iz, K.WOOD, dc);
         }
       }
@@ -428,9 +451,28 @@ export function buildWorld(season, sites) {
       }
   }
 
+  // --- Brennholzstapel unter schwarzen Planen im Zwickel der Wegkreuzung (Foto Nov. 2026) ---
+  {
+    const A = [45.2, 5.4], dir = [-0.635, -0.772], nrm = [-0.772, 0.635];
+    for (const [s0, s1] of [[8.5, 14.5], [16, 19]])
+      for (let s = s0; s <= s1; s += S / 2)
+        for (let o = 3.6; o <= 4.6; o += S / 2) {
+          const x = A[0] + dir[0] * s + nrm[0] * o, z = A[1] + dir[1] * s + nrm[1] * o;
+          const tr = trackAt(x, z);
+          if (tr && tr.edge < 0.5) continue;
+          const ix = IX(x), iz = IZ(z), by = ground(x, z);
+          const end = s - s0 < 0.3 || s1 - s < 0.3;
+          for (let k = 0; k < 5; k++)
+            g.set(ix, by + k, iz, K.WOOD, end ? vary(hash3(ix, k, iz) < 0.5 ? 0xd8b07c : 0xc29a68, 0.1, hash3(ix, k, iz + 1)) : vary(0x7e6650, 0.14, hash3(ix, k, iz)));
+          g.set(ix, by + 5, iz, K.SOLID, vary(0x1d1f22, 0.08, hash3(ix, 5, iz)));                 // Plane
+          if (o > 4.4) g.set(ix, by + 4, iz, K.SOLID, 0x1d1f22);
+          if (hash3(ix, iz, 6) < 0.03) g.set(ix, by + 6, iz, K.SOLID, 0x7a6a62);                  // Steine auf der Plane
+        }
+  }
+
   // --- Wegweiser (Schwarzwaldverein, gelb) an der Wegkreuzung ---
   {
-    const x = 41.5, z = 9.5, ix = IX(x), iz = IZ(z), y = ground(x, z);
+    const x = 43.2, z = 8.6, ix = IX(x), iz = IZ(z), y = ground(x, z);
     for (let h = 0; h < 9; h++) g.set(ix, y + h, iz, K.WOOD, vary(0x6e6152, 0.07, h));
     for (let d = -3; d <= 3; d++) if (d) g.set(ix + d, y + 8 - (d < 0 ? 1 : 0), iz, K.SOLID, Math.abs(d) === 3 ? 0xd9a91a : 0xf0c12a);
     g.set(ix, y + 6, iz + 1, K.SOLID, 0xf4f4f0); g.set(ix, y + 5, iz + 1, K.SOLID, 0xc0392b);

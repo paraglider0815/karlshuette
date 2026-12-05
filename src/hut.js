@@ -48,11 +48,32 @@ export function buildHut(season) {
   BOX(-29, 0, -19, 28, 1, 18, K.SOLID, (x, y, z) =>
     vary(0x77726b, 0.13, hash3(Math.floor((x + z) / 3), y, Math.floor(z / 3))));
 
-  // ---------- Baukörper (massiv gefüllt) ----------
+  // ---------- Baukörper: Außenwand + Innenverschalung, innen hohl (Innenraum siehe unten) ----------
+  // Innenverschalung: helle Fichte, senkrechte Profilbretter
+  const PINE = (x, y, z, u) => {
+    let c = vary(0xcf9d62, 0.07, hash3(Math.floor((u + 64) / 3), 2, 7));
+    c = vary(c, 0.03, hash3(x, y, z));
+    if ((u + 64) % 3 === 0) c = shade(c, 0.86);
+    if (hash3(x, y, z + 41) < 0.015) c = shade(c, 0.6);                          // Äste
+    return c;
+  };
+  const BOARD = (base, x, y, z, along) => {                                      // Dielen/Deckenbretter
+    let c = vary(base, 0.07, hash3(Math.floor((along + 64) / 2), 3, 9));
+    if ((along + 64) % 2 === 0) c = shade(c, 0.9);
+    return vary(c, 0.03, hash3(x, y, z));
+  };
   for (let x = -28; x <= 27; x++)
     for (let z = -18; z <= 17; z++) {
       const top = YR(A(z)) - 3;
-      for (let y = 2; y <= top; y++) P(x, y, z, K.WOOD, wallCol(x, y, z));
+      const outer = x === -28 || x === 27 || z === -18 || z === 17;
+      const inner = !outer && (x === -27 || x === 26 || z === -17 || z === 16);
+      for (let y = 2; y <= top; y++) {
+        if (outer) P(x, y, z, K.WOOD, wallCol(x, y, z));
+        else if (inner) P(x, y, z, K.WOOD, PINE(x, y, z, x === -27 || x === 26 ? z : x));
+        else if (y === 2) P(x, y, z, K.WOOD, BOARD(0x7b5534, x, y, z, z));              // Holzdielen
+        else if (y === 21) P(x, y, z, K.WOOD, BOARD(0xd6a86c, x, y, z, z));             // Decke = Dachbodenboden
+        else if (y > 21 && y >= top - 1) P(x, y, z, K.WOOD, BOARD(0xb98a55, x, y, z, y)); // Dachschräge innen
+      }
     }
 
   // ---------- Dach ----------
@@ -142,10 +163,22 @@ export function buildHut(season) {
           P(xi, yi, zi, K.GLASS, c);
         }
       }
-    // Fensterbank
+    // Fensterbank außen und innen
     for (let du = -1; du <= W; du++) {
       const [x, y, z] = face(f, u0 + du, v0 - 1, -1);
       P(x, y, z, K.WOOD, vary(0x8b5e34, 0.05, hash3(du, 1, 2)));
+      const [xi, yi, zi] = face(f, u0 + du, v0 - 1, 2);
+      P(xi, yi, zi, K.WOOD, vary(0xc08a50, 0.05, hash3(du, 2, 2)));
+    }
+    // innen: rote Vorhänge mit weißen Tupfen links und rechts, Stange darüber
+    if (curtain) {
+      for (const du of [-1, 0, W - 1, W])
+        for (let dv = 0; dv <= H; dv++) {
+          const [x, y, z] = face(f, u0 + du, v0 + dv, 2);
+          const dot = (dv + (du & 1)) % 2 === 0 && hash3(du, dv, 61) < 0.5;
+          P(x, y, z, K.SOLID, dot ? 0xf1e6e6 : vary(0xa3283a, 0.08, hash3(du, dv, 62)));
+        }
+      for (let du = -2; du <= W + 1; du++) { const [x, y, z] = face(f, u0 + du, v0 + H + 1, 2); P(x, y, z, K.SOLID, 0xc9a56b); }
     }
   }
   windowAt('W', -4, 8, [1, 2, 1, 2, 1], [1, 3, 1, 3, 1], { curtain: true });
@@ -202,6 +235,113 @@ export function buildHut(season) {
   // Ostgiebel: Bank
   BOX(29, 3, -12, 31, 3, 10, K.WOOD, (x, y, z) => vary(0x857258, 0.08, hash3(x, z >> 2, 5)));
   for (const z of [-11, 0, 9]) BOX(29, 0, z, 31, 2, z, K.WOOD, RUSTIC(10));
+
+  // ================= Innenraum (nach Innenfotos 2024–2026) =================
+  // Freier Raum: x -26..25, z -16..15, Boden y = 2 (Dielen), Decke y = 21, Dachboden darüber.
+  // -x: Essecke (Eckbank, Tisch, Bett), Mitte: Kommode, Garderobe, Regal, +x: Küche (Herd, Treppe zum Dachboden).
+  {
+    const OAK = (s, base = 0xc48d55) => (x, y, z) => vary(base, 0.07, hash3(x, y, z + s));
+    // Tür innen: Z-Strebe
+    for (let x = -2; x <= 5; x++) for (let y = 3; y <= 16; y++) {
+      const t = (y - 3) / 13, onZ = y === 4 || y === 15 || Math.abs(x - (-2 + t * 7)) < 0.6;
+      if (onZ) P(x, y, 15, K.WOOD, vary(0x9b6a3e, 0.05, hash3(x, y, 15)));
+    }
+    P(4, 9, 15, K.SOLID, 0xc9ccce);
+    // Deckenbalken
+    for (const x of [-21, -14, -7, 0, 7, 14])
+      for (let z = -16; z <= 15; z++) P(x, 20, z, K.WOOD, vary(0xb27a45, 0.05, hash3(x, 20, z >> 2)));
+
+    // --- Essecke: Eckbank an Giebel- und Rückwand ---
+    BOX(-26, 3, -16, -24, 5, 6, K.WOOD, OAK(1, 0xb07c48));        // Sockel
+    BOX(-26, 6, -16, -23, 6, 6, K.WOOD, OAK(2));                  // Sitz
+    BOX(-26, 7, -16, -26, 7, 6, K.WOOD, OAK(3, 0xb88250));        // Lehne (unter dem Fenster)
+    BOX(-23, 3, -16, -9, 5, -14, K.WOOD, OAK(4, 0xb07c48));
+    BOX(-23, 6, -16, -9, 6, -13, K.WOOD, OAK(5));
+    BOX(-23, 7, -16, -9, 7, -16, K.WOOD, OAK(6, 0xb88250));
+    // Tisch mit abgeschrägten Ecken auf zwei Wangen
+    for (let x = -22; x <= -11; x++) for (let z = -12; z <= -4; z++) {
+      const cx = Math.min(x + 22, -11 - x), cz = Math.min(z + 12, -4 - z);
+      if (cx + cz < 1) continue;                                  // Ecken abgeschrägt
+      P(x, 8, z, K.WOOD, vary(0xd8b07a, 0.05, hash3(x >> 1, 8, z)));
+    }
+    for (const x of [-20, -13]) { BOX(x, 3, -10, x + 1, 7, -6, K.WOOD, OAK(7)); BOX(x - 1, 3, -11, x + 2, 3, -5, K.WOOD, OAK(8)); }
+    BOX(-19, 4, -8, -14, 4, -8, K.WOOD, OAK(9));                  // Fußbalken
+    // Akku-Lampe, Kerzen, Teller auf dem Tisch
+    P(-17, 9, -8, K.SOLID, 0x2b2b2b); P(-17, 10, -8, K.SOLID, 0x3a3a3a); P(-17, 11, -8, K.GLASS, 0xffe2b0); P(-17, 12, -8, K.GLASS, 0xfff0d0);
+    for (const [x, z, c] of [[-20, -6, 0xeeeeea], [-14, -10, 0x8dbf6a], [-15, -6, 0xeeeeea]]) { P(x, 9, z, K.SOLID, c); P(x, 10, z, K.GLASS, 0xffc46a); }
+    for (const [x, z] of [[-21, -10], [-12, -5]]) { P(x, 9, z, K.SOLID, 0xf4f4f8); P(x + 1, 9, z, K.SOLID, 0x3d5a9e); }
+    // Bett an der Türseite unter dem Fenster
+    BOX(-26, 3, 10, -12, 4, 15, K.WOOD, OAK(10, 0xb98652));
+    BOX(-25, 5, 10, -13, 5, 15, K.SOLID, (x, y, z) => vary(0x8f9aa6, 0.05, hash3(x, y, z)));
+    BOX(-24, 6, 11, -17, 6, 14, K.SOLID, (x, y, z) => vary(0x3f8a3a, 0.08, hash3(x, y, z)));   // grüner Schlafsack
+    BOX(-26, 5, 10, -26, 9, 15, K.WOOD, OAK(11)); BOX(-12, 5, 10, -12, 7, 15, K.WOOD, OAK(12));
+    // Wanduhr und Forstteller an der Giebelwand
+    for (const [dz, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) P(-26, 15 + dy, 8 + dz, K.SOLID, 0xf2f2f2);
+    P(-26, 14, 8, K.SOLID, 0x9a9a9a); P(-26, 17, 9, K.SOLID, 0x9a9a9a);
+    for (const [dz, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) P(-26 + 0, 15 + dy, -11 + dz, K.SOLID, dz + dy === 1 ? 0x5d7f9a : 0xc9b58a);
+
+    // --- Mitte: Kommode unter dem Rückfenster, Garderobe, Regal an der Türwand ---
+    BOX(-8, 3, -16, 0, 8, -13, K.WOOD, (x, y, z) => { let c = vary(0xcf9c5e, 0.05, hash3(x, y, z)); if (y === 5 || y === 7) c = shade(c, 0.8); return c; });
+    P(-6, 6, -12, K.SOLID, 0x6a4a2a); P(-2, 6, -12, K.SOLID, 0x6a4a2a);
+    for (const x of [-7, -6, -3]) { BOX(x, 9, -15, x, 11, -14, K.SOLID, 0xf1f3f4); }                // Wasserkanister
+    for (let x = 2; x <= 9; x++) P(x, 15, -16, K.SOLID, 0x8a8f93);                                  // Hakenleiste
+    for (const [x, c] of [[3, 0x23272e], [5, 0x2f3d57], [7, 0x1d1f24], [9, 0x3c4a3a]])
+      BOX(x, 9, -16, x + 1, 14, -15, K.SOLID, (xx, y, z) => vary(c, 0.06, hash3(xx, y, z)));
+    // Geschirrregal zwischen Fenster und Tür
+    BOX(-11, 3, 13, -11, 16, 15, K.WOOD, OAK(13)); BOX(-5, 3, 13, -5, 16, 15, K.WOOD, OAK(14));
+    for (const y of [3, 7, 10, 13, 16]) BOX(-10, y, 13, -6, y, 15, K.WOOD, OAK(15));
+    for (const y of [8, 11, 14]) for (let x = -10; x <= -6; x++)
+      if (hash3(x, y, 3) < 0.7) P(x, y, 14, K.SOLID, [0xf2f2f4, 0x3d5a9e, 0xe9e2d0, 0xc9473a][Math.floor(hash3(x, y, 4) * 4)]);
+    P(-8, 4, 14, K.SOLID, 0xc0392b); P(-8, 5, 14, K.SOLID, 0xc0392b);                             // Feuerlöscher
+    // Getränkekisten und Hocker
+    BOX(-2, 3, 10, 1, 5, 12, K.SOLID, (x, y, z) => vary(y === 5 ? 0x7ac043 : 0x2c2f33, 0.06, hash3(x, y, z)));
+
+    // --- Küche: Fliesen, Herd, Ofenrohr, Hitzeschild, Wäscheständer, Treppe zum Dachboden ---
+    for (let x = 14; x <= 25; x++) for (let z = -16; z <= 15; z++)
+      P(x, 2, z, K.SOLID, (x % 3 === 0 || (z + 64) % 3 === 0) ? 0x9b6e55 : vary(0xc48963, 0.06, hash3(x >> 1, 2, z >> 1)));
+    // Holzherd (weiß, schwarze Platte), am Giebel unter dem Kamin
+    BOX(21, 3, 2, 25, 9, 8, K.SOLID, (x, y, z) => vary(0xeceeee, 0.02, hash3(x, y, z)));
+    BOX(21, 3, 2, 25, 3, 8, K.SOLID, 0x2a2a2a);
+    BOX(21, 10, 2, 25, 10, 8, K.SOLID, (x, y, z) => vary(0x2b2b2d, 0.06, hash3(x, y, z)));
+    BOX(21, 5, 3, 21, 7, 5, K.GLASS, 0xff8a3a);                    // Backofenfenster (Feuerschein)
+    BOX(21, 7, 6, 21, 8, 7, K.GLASS, 0xffa040);                    // Feuertür
+    for (let z = 2; z <= 8; z++) P(20, 9, z, K.SOLID, 0xc9cdd0);  // Griffstange
+    P(22, 11, 3, K.SOLID, 0xd9cfbf); P(22, 12, 3, K.SOLID, 0xc0533a); P(23, 11, 3, K.SOLID, 0xd9cfbf);  // Wasserkessel
+    BOX(22, 11, 6, 23, 11, 7, K.SOLID, 0x56595c);                  // Topf
+    // Ofenrohr: senkrecht, dann waagerecht durch die Giebelwand zum Außenkamin
+    BOX(23, 11, 6, 24, 17, 7, K.SOLID, (x, y, z) => vary(0x2a2b2d, 0.05, hash3(x, y, z)));
+    BOX(25, 16, 6, 27, 17, 7, K.SOLID, 0x2a2b2d);
+    BOX(25, 12, 3, 25, 19, 10, K.SOLID, (x, y, z) => (z >= 6 && z <= 7 && y >= 16 && y <= 17) ? 0x2a2b2d : vary(0xf4f4f2, 0.02, hash3(x, y, z)));
+    // Wäscheständer an der Decke über dem Herd
+    for (const z of [1, 9]) BOX(17, 18, z, 24, 18, z, K.WOOD, OAK(16, 0xd2a46c));
+    for (const x of [18, 21, 24]) { BOX(x, 18, 1, x, 18, 9, K.WOOD, OAK(17, 0xd2a46c)); P(x, 19, 5, K.WOOD, 0xb27a45); }
+    P(19, 17, 4, K.SOLID, 0x3b5a8a); P(19, 16, 4, K.SOLID, 0x3b5a8a); P(22, 17, 8, K.SOLID, 0x7a7d80);
+    // Ablage mit Konserven an der Giebelwand
+    BOX(23, 9, -4, 25, 9, 0, K.WOOD, OAK(18));
+    BOX(25, 13, -4, 25, 13, 0, K.WOOD, OAK(19));
+    for (let z = -4; z <= 0; z++) { if (hash3(z, 1, 9) < 0.75) P(25, 14, z, K.SOLID, [0xd8a030, 0x9a4a3a, 0xe8e2d0, 0x6b8f4a][Math.floor(hash3(z, 2, 9) * 4)]); P(24, 10, z, K.SOLID, z % 2 ? 0xc9cdd0 : 0x8a8f93); }
+    // steile Treppe zum Dachboden an der Giebelwand (Böschungsseite)
+    for (let i = 0; i <= 17; i++) {
+      const z = Math.round(-16 + i * 0.62), y = 3 + i;
+      for (const x of [20, 25]) { P(x, y, z, K.WOOD, vary(0xd9a868, 0.05, hash3(x, y, 1))); P(x, y, z + 1, K.WOOD, vary(0xd9a868, 0.05, hash3(x, y, 2))); }
+      if (i % 2 === 1) for (let x = 21; x <= 24; x++) P(x, y, z + 1, K.WOOD, vary(0xc7955a, 0.05, hash3(x, y, 3)));
+    }
+    for (let x = 20; x <= 25; x++) for (let z = -10; z <= -4; z++) P(x, 21, z, K.EMPTY, 0);   // Luke
+    // Holzkisten unter der Treppe
+    BOX(21, 3, -15, 24, 5, -12, K.WOOD, (x, y, z) => vary(y === 5 || x === 21 ? 0xd2b27c : 0xbf9a62, 0.06, hash3(x, y, z)));
+    BOX(21, 6, -15, 23, 6, -13, K.WOOD, (x, y, z) => vary(0xa8794a, 0.12, hash3(x, y, z)));  // Brennholz
+    // zwei Hocker mit schwarzen Sitzkissen
+    for (const [x, z] of [[15, 1], [14, -4]]) {
+      for (const [dx, dz] of [[0, 0], [2, 0], [0, 2], [2, 2]]) BOX(x + dx, 3, z + dz, x + dx, 5, z + dz, K.WOOD, OAK(20));
+      BOX(x, 6, z, x + 2, 6, z + 2, K.WOOD, OAK(21, 0xd2a46c));
+      BOX(x, 7, z, x + 2, 7, z + 2, K.SOLID, 0x1f2124);
+    }
+
+    // --- Dachboden: Matratzen, Firstsäulen innen ---
+    for (const x of [-26, 25]) BOX(x, 22, -1, x, 35, 0, K.WOOD, (xx, y, z) => vary(0x9c7448, 0.05, hash3(xx, y, z)));
+    for (const [x0, z0, w, h] of [[-22, -9, 7, 3], [-12, -10, 7, 3], [-2, 3, 7, 3], [8, 2, 7, 3], [-20, 2, 7, 6], [2, -9, 7, 6]])
+      BOX(x0, 22, z0, x0 + w, 22 + Math.min(h, 2), z0 + (h > 3 ? 1 : 4), K.SOLID, (x, y, z) => vary(0xc6ccd0, 0.04, hash3(x, y, z)));
+  }
 
   // ---------- Regenrinnen, Fallrohre, Eiszapfen ----------
   const MET = (s) => (x, y, z) => vary(0xb0b5b8, 0.04, hash3(x, y, z + s));
@@ -274,6 +414,8 @@ export function buildHut(season) {
       prob: { [K.ROOF]: 1, [K.WOOD]: 0.9, [K.SOLID]: 0.55 },
       mask: (x, y, z) => {
         const lx = x - OX, lz = z - OZ;
+        if (lx >= -28 && lx <= 27 && lz >= -18 && lz <= 17 && y < YR(A(lz)) - 2) return false;   // kein Schnee im Innenraum
+        if (lx >= 4 && lx <= 20 && lz >= -16 && lz <= -7) return false;                           // PV-Module bleiben frei
         if (G(lx, y, lz) === K.ROOF) {
           if (Math.hypot(lx - chim[0], lz - chim[1]) < 6) return false;
           return noise2(lx * 0.07, lz * 0.1, 5) > 0.2;
@@ -291,9 +433,23 @@ export function buildHut(season) {
       }
   }
 
+  // ---------- Aufteilen: Dach/Decke/Dachboden (für die Innenansicht ausblendbar) und Rest ----------
+  const roof = new VoxelGrid({ nx: g.nx, ny: g.ny, nz: g.nz, size: g.size, ox: g.ox, oy: g.oy, oz: g.oz });
+  for (let y = 0; y < g.ny; y++)
+    for (let iz = 0; iz < g.nz; iz++)
+      for (let ix = 0; ix < g.nx; ix++) {
+        const i = g.idx(ix, y, iz), k = g.kind[i];
+        if (!k) continue;
+        const x = ix - OX, z = iz - OZ;
+        if (x >= 28 && x <= 34 && z >= 4 && z <= 9) continue;                 // Kamin bleibt stehen
+        const eave = (z >= 18 || z <= -19) && z >= -23 && z <= 22 && x >= -35 && x <= 34 && y >= YR(A(z)) - 3;
+        const gutter = (z === 23 || z === -24) && y >= 10;                    // Rinnen + Eiszapfen gehören zum Dach
+        if (y >= 21 || eave || gutter) { roof.kind[i] = k; roof.col[i] = g.col[i]; g.kind[i] = 0; }
+      }
+
   const v = HUT_VOXEL;
   return {
-    grid: g,
+    grid: g, roof,
     anchors: {
       chimney: [32 * v, 55 * v, 7 * v],
       windowLights: [
@@ -303,6 +459,7 @@ export function buildHut(season) {
         [-0.44, 1.5, -3.0],    // Rückseite, Hüttenmitte
       ],
       lantern: [-5.5 * v, 15.5 * v, 18.5 * v],
+      inside: [[-17 * v, 13 * v, -8 * v], [23 * v, 9 * v, 5 * v], [0, 16 * v, 0]],   // Tischlampe, Herd, Raum
     },
   };
 }

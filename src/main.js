@@ -74,7 +74,7 @@ canvas.addEventListener('pointermove', (e) => {
     const fx = -Math.sin(orbit.theta), fz = -Math.cos(orbit.theta);  // vorwärts
     orbit.goalTarget.x += (-rx * dx + fx * dy) * s;
     orbit.goalTarget.z += (-rz * dx + fz * dy) * s;
-    orbit.goalTarget.x = clamp(orbit.goalTarget.x, -25, 25); orbit.goalTarget.z = clamp(orbit.goalTarget.z, -25, 25);
+    orbit.goalTarget.x = clamp(orbit.goalTarget.x, -40, 48); orbit.goalTarget.z = clamp(orbit.goalTarget.z, -30, 34);
   } else {
     orbit.gTheta -= dx * 0.005;
     orbit.gPhi = clamp(orbit.gPhi - dy * 0.004, 0.18, 1.53);
@@ -85,34 +85,78 @@ canvas.addEventListener('pointerup', endPtr);
 canvas.addEventListener('pointercancel', endPtr);
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  orbit.gR = clamp(orbit.gR * Math.pow(1.0015, e.deltaY), 5, 90);
+  orbit.gR = clamp(orbit.gR * Math.pow(1.0015, e.deltaY), 3, 90);
   orbit.lastInput = performance.now();
 }, { passive: false });
 
 let heightAt = (x, z) => terrainH(x, z);
-const TOUR_CENTER = new THREE.Vector3(-3, 1.8, 2.5);
 const INTRO_SEC = 24, INTRO_R = 90, INTRO_PHI = 0.72;
+
+// ---------- Kamerafahrt über alle Highlights ----------
+// p/t: Kameraposition / Blickziel in Szenen-Metern, Höhe jeweils über Gelände (bei der Hütte über dem Hüttenplatz).
+// in: bei diesem Wegpunkt ist das Dach abgenommen (Blick in den Innenraum).
+const TOUR = [
+  { name: 'Türseite',          p: [4, 2.4, 10.5],   t: [0, 1.4, 1] },
+  { name: 'Holzschopf',        p: [6.5, 2.6, 4.2],  t: [13.7, 1.4, 11.2] },
+  { name: 'Holzpolter',        p: [16, 5.0, 1.5],   t: [28, 1.0, 10.6] },
+  { name: 'Wegkreuzung',       p: [43, 3.4, 6.8],   t: [35.5, 1.0, -0.5] },
+  { name: 'Rückflug',          p: [14, 7.5, 3.5],   t: [3, 2.0, -1] },
+  { name: 'Dach mit PV',       p: [3, 11, -10],     t: [2.5, 3.2, -1.5] },
+  { name: 'Böschung + Bach',   p: [-1, 5.5, -10.5], t: [-1, 0.8, -3.8] },
+  { name: 'Feuerstelle',       p: [-14.5, 2.0, 3],  t: [-6.5, 0.8, -0.5] },
+  { name: 'Klohäuschen',       p: [-23.5, 2.3, 6.8], t: [-31.3, 1.3, 1.2] },
+  { name: 'Anflug Hütte',      p: [-8, 3.4, 9.5],   t: [-1, 1.2, 1] },
+  { name: 'Innen: Türseite',   p: [-1, 6.6, 6.2],   t: [-0.5, 0.5, -0.4], in: true },
+  { name: 'Innen: Küche',      p: [5.5, 7.2, -4],   t: [1.2, 0.5, 0.3], in: true },
+  { name: 'Innen: Essecke',    p: [-6.8, 6.2, -2.5], t: [-1.6, 0.6, 0.2], in: true },
+  { name: 'Überblick',         p: [-10, 18, 6],     t: [0, 1.0, 0] },
+];
+let tourCurves = null, tourDur = [], tourTotal = 0;
+function buildTour() {
+  const gy = (x, z) => (Math.abs(x) < 5 && Math.abs(z) < 4 ? 0 : heightAt(x, z));
+  const P = TOUR.map((w) => new THREE.Vector3(w.p[0], gy(w.p[0], w.p[2]) + w.p[1], w.p[2]));
+  const T = TOUR.map((w) => new THREE.Vector3(w.t[0], gy(w.t[0], w.t[2]) + w.t[1], w.t[2]));
+  tourCurves = { p: new THREE.CatmullRomCurve3(P, true, 'centripetal'), t: new THREE.CatmullRomCurve3(T, true, 'centripetal') };
+  tourDur = P.map((a, i) => Math.max(7, a.distanceTo(P[(i + 1) % P.length]) / 1.5 + 4));
+  tourTotal = tourDur.reduce((a, b) => a + b, 0);
+}
+function tourPose(time) {
+  let t = ((time % tourTotal) + tourTotal) % tourTotal, i = 0;
+  while (t > tourDur[i]) { t -= tourDur[i]; i++; }
+  const f = t / tourDur[i], e = f * f * (3 - 2 * f);           // an jedem Highlight kurz verweilen
+  const u = (i + e) / TOUR.length;
+  const n = TOUR.length, a = TOUR[i], b = TOUR[(i + 1) % n];
+  const cut = (a.in ? 1 - smoothstep(0.55, 0.9, f) * (b.in ? 0 : 1) : 0) + (!a.in && b.in ? smoothstep(0.5, 0.85, f) : 0);
+  return { p: tourCurves.p.getPoint(u), t: tourCurves.t.getPoint(u), cut, name: (f < 0.5 ? a : b).name };
+}
+window.__tour = { TOUR, pose: (s) => tourPose(s), get total() { return tourTotal; }, at: (i) => tourDur.slice(0, i).reduce((a, b) => a + b, 0) };
+
+const _v = new THREE.Vector3();
 function updateCamera(dt, elapsed) {
   const idle = performance.now() - orbit.lastInput > 10000;
   if (state.intro >= 0 && !idle) state.intro = -1;          // Nutzer greift ein: Anflug beenden
-  if (state.tour && idle) {
-    // Fahrt auf einer Ellipse innerhalb der Lichtung
-    orbit.gTheta += dt * 0.045;
-    orbit.gPhi = 1.25 + 0.1 * Math.sin(elapsed * 0.05);
-    const st = Math.sin(orbit.gTheta), ct = Math.cos(orbit.gTheta);
-    const horiz = 1.0 / Math.hypot(st / 15, ct / 8.5);      // Ellipse in der echten Lichtung
-    orbit.gR = horiz / Math.sin(orbit.gPhi);
-    orbit.goalTarget.lerp(TOUR_CENTER, dt * 0.3);
-    // Anflug: von ganz weit draußen langsam in die Kamerafahrt hineinzoomen
+  state.tourCut = 0;
+  if (state.tour && idle && tourCurves) {
+    let e = 1;
     if (state.intro >= 0) {
       if (!state.building) state.intro += dt;
       const t = Math.min(1, state.intro / INTRO_SEC);
-      const e = t * t * (3 - 2 * t);                          // weich anfahren und auslaufen
-      orbit.gTheta += dt * 0.08 * (1 - e);                   // anfangs etwas schneller drehen
-      orbit.gR = INTRO_R * Math.pow(orbit.gR / INTRO_R, e);   // gleichmäßiges Heranzoomen
-      orbit.gPhi = lerp(INTRO_PHI, orbit.gPhi, e);
+      e = t * t * (3 - 2 * t);
       if (t >= 1) state.intro = -1;
+    } else if (!state.building) state.tourT += dt;
+    const pose = tourPose(state.tourT);
+    state.tourCut = pose.cut;
+    _v.copy(pose.p).sub(pose.t);
+    let r = _v.length(), th = Math.atan2(_v.x, _v.z), ph = Math.acos(clamp(_v.y / r, -1, 1));
+    if (e < 1) {                                              // Anflug: von weit oben in die Fahrt hineinzoomen
+      r = INTRO_R * Math.pow(r / INTRO_R, e);
+      ph = lerp(INTRO_PHI, ph, e);
+      th += (1 - e) * 2.2;
     }
+    while (th - orbit.theta > Math.PI) th -= Math.PI * 2;
+    while (th - orbit.theta < -Math.PI) th += Math.PI * 2;
+    Object.assign(orbit, { gTheta: th, gPhi: ph, gR: r });
+    orbit.goalTarget.copy(pose.t);
   }
   const k = 1 - Math.exp(-dt * 6);
   orbit.theta += (orbit.gTheta - orbit.theta) * k;
@@ -127,12 +171,17 @@ function updateCamera(dt, elapsed) {
   const gmin = heightAt(camera.position.x, camera.position.z) + 1.0;
   if (camera.position.y < gmin) camera.position.y = gmin;
   camera.lookAt(orbit.target);
+  // Dach abnehmen: per Knopf oder an den Innen-Stationen der Kamerafahrt
+  const want = state.inside ? 1 : state.tourCut;
+  state.cut += (want - state.cut) * Math.min(1, dt * 3);
+  if (roofGroup) roofGroup.visible = state.cut < 0.5;
 }
 
 // ---------- Zustand ----------
 const state = {
   hours: 15.6, season: 'winter', paused: false, dayLen: 180, snow: true, tour: true,
   glow: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
+  inside: false, cut: 0, tourT: 0,
 };
 const sound = new Soundscape();
 const HUT_CENTER = new THREE.Vector3(0, 1.5, 0);
@@ -151,7 +200,7 @@ if (qs.has('view')) {
 }
 
 // ---------- Welt aufbauen ----------
-let worldGroup = null, fx = null;
+let worldGroup = null, fx = null, roofGroup = null;
 const loading = document.getElementById('loading');
 const loadMsg = document.getElementById('loadmsg');
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -172,9 +221,13 @@ async function build(season) {
   await step('Karlshütte zimmern …');
   const hut = buildHut(season);
   addGeo(group, meshGrid(hut.grid));
+  roofGroup = new THREE.Group();
+  addGeo(roofGroup, meshGrid(hut.roof));
+  group.add(roofGroup);
 
   await step('Gelände, Bach und Forstweg anlegen …');
   const sites = treeSites();
+  window.__sites = sites; window.__h = (x, z) => heightAt(x, z);
   const world = buildWorld(season, sites);
   await step('Voxel verbinden …');
   addGeo(group, meshGrid(world.grid));
@@ -244,10 +297,15 @@ async function build(season) {
         const l = new THREE.PointLight(0xffa04a, 0, 8, 1.7);
         l.position.set(...p); scene.add(l); return l;
       }),
+      inside: hut.anchors.inside.map((p, i) => {
+        const l = new THREE.PointLight(i === 1 ? 0xff8a3a : 0xffc887, 0, i === 2 ? 5.5 : 4, 1.8);
+        l.position.set(...p); scene.add(l); return l;
+      }),
       lantern: (() => { const l = new THREE.PointLight(0xffb45e, 0, 5, 1.8); l.position.set(...hut.anchors.lantern); l.position.z += 0.25; scene.add(l); return l; })(),
     };
   }
   state.firePos = world.firePit;
+  buildTour();
   console.info(`[karlshuette] Welt gebaut (${season}) in ${(performance.now() - t0).toFixed(0)} ms, Detailwelt ${(tWorld - t0).toFixed(0)} ms, ${treeCount} Instanz-Bäume, ${world.near.length} Detail-Bäume`);
   state.season = season;
   loading.classList.remove('show');
@@ -315,6 +373,11 @@ function loop() {
   if (fx) {
     fx.windows.forEach((l) => { l.intensity = state.glow * 9 * flick; });
     fx.lantern.intensity = state.glow * 3.5 * flick;
+    // Innen: Tischlampe und Raumlicht abends, Herdglut sobald geheizt wird; bei abgenommenem Dach etwas mehr Raumlicht
+    const heat = winter ? (inRange(h, 6.5, 10) || inRange(h, 15.5, 23.5) ? 1 : 0.35) : (inRange(h, 7, 9) ? 1 : 0);
+    fx.inside[0].intensity = state.glow * 1.4 * flick;
+    fx.inside[1].intensity = heat * 1.6 * (0.8 + 0.2 * Math.sin(elapsed * 7.3));
+    fx.inside[2].intensity = state.glow * 1.1 + state.cut * 0.6;
     const fireOn = winter ? inRange(h, 16.3, 22.5) : inRange(h, 19.8, 23.9);
     fx.fire.update(dt, fireOn, elapsed, wind);
     const smokeRate = (winter ? 3 : 1.2) + state.glow * 3 + (inRange(h, 6.5, 9) ? 2 : 0);
@@ -389,11 +452,13 @@ soundBtn.addEventListener('click', () => {
 if (qs.has('mute')) state.sound = false;
 syncSound();
 toggle('tour', 'tour');
+toggle('inside', 'inside');
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
   if (e.code === 'Space') { e.preventDefault(); ui.play.click(); }
   if (e.key === 'n') state.hours = 21;
   if (e.key === 't') state.hours = 12;
+  if (e.key === 'i') document.getElementById('inside').click();
 });
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;

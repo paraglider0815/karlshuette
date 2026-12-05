@@ -23,17 +23,21 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 - `src/sky.js` – echter Sonnen-/Mondstand für 48,44° N, Himmelsfarben, Sterne, Wolken
 - `src/fx.js` – Kaminrauch, Lagerfeuer, Schneefall, Glühwürmchen
 - `src/audio.js` – prozedurale Klangkulisse (Web Audio, keine Dateien): Wind/Rauschen (stärker weit draußen), Bach (Winter halb vereist), Lagerfeuer (Entfernung + im Bild/außerhalb, Stereo-Panorama), Vögel (Sommer: Buchfink, Amsel, Meise, Rotkehlchen, Specht, Morgenchor; Winter: Meise, Kolkrabe, Schnee vom Ast), nachts Waldkauz, Sommernacht Grillen. Start nach erstem Klick/Tastendruck (Browser-Regel), Schalter „Ton“, `?mute`. Test: `__sound.debug()` in der Konsole
-- `src/main.js` – Renderer, Kamera (Kamerafahrt als Ellipse in der Lichtung), Lichtplan der Hütte, UI
+- `src/main.js` – Renderer, Kamera, Lichtplan der Hütte, UI. **Kamerafahrt** über 14 Wegpunkte (`TOUR`: Türseite, Holzschopf, Holzpolter, Wegkreuzung mit Brennholzstapeln, Dach mit PV, Böschung mit Bächlein, Feuerstelle, Klohäuschen, drei Innenansichten mit abgenommenem Dach, Überblick), ca. 200 s je Runde, Höhen über Gelände; Debug: `__tour.at(i)`, `__state.tourT`
+- **Innenraum** (Knopf „Innenraum“ bzw. Taste i): Dach, Decke, Dachboden und Rinnen liegen in `hut.roof` und werden ausgeblendet. Einrichtung nach Innenfotos: Eckbank + Tisch mit Lampe/Kerzen, Bett mit Schlafsack, Kommode unter dem Rückfenster, Garderobe, Geschirrregal, Küche mit Fliesen, weißem Holzherd, Ofenrohr durch die Giebelwand, Hitzeschild, Wäscheständer, steile Treppe zum Dachboden mit Luke, Hocker; Dachboden mit Matratzen
 
 ## Vorlagen
 Eigene Fotos (Fotos-Mediathek, Besuche Jan. 2024/2025/2026, GPS 48.4366, 8.2711) und
 ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene eingebettet.
 
 ## Offene Ideen
-- Position der Rückseitenfenster aus Innenfotos geschätzt
+- Position der Rückseitenfenster aus Innenfotos geschätzt; Möbelmaße im Innenraum aus Fotos geschätzt
+- Lage der Brennholzstapel an der Wegkreuzung nach Foto geschätzt
 - Lage von Feuerstelle, Picknickgarnitur, Holzpolter und Graben nach Fotos geschätzt (nicht in OSM)
-- Neuer Stand (Geodaten) noch nicht auf <EIGENER-SERVER> hochgeladen
 - Tiere (Reh in der Dämmerung), Mondphasen
+
+## Versionierung
+- GitHub (privat): https://github.com/paraglider0815/karlshuette – ohne `dist/` und `backup/` (Foto-ZIP bleibt lokal)
 
 ## Backup
 - `backup/2026-12-05_vor-geodaten.tar.gz` – Stand vor dem Geodaten-Umbau
