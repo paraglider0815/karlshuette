@@ -43,7 +43,7 @@ Baue im Ordner `~/ai/karlshuette/` eine animierte 3D-Voxel-Szene der **Karlshüt
 
 ## Nebengebäude mit Innenraum (`src/outbuildings.js`, Voxel 12,5 cm)
 - Holzschopf (OSM-Position, Tür zur Wegseite, ein Flügel offen): Bretterboden auf Steinsockel, senkrechte Bretter mit Luftspalten und Querriegel, Mittelpfosten, Brennholz links und hinten aufgeschichtet, Hackklotz, Regal mit schwarzer Pfanne, Grillrost, Schaufeln, blaue Bügelsäge, Karton mit Anfeuerholz, Pultdach.
-- Klohäuschen (OSM-Position, Tür zum Weg): waagerechte Bretter, Sitzbank mit runder Holzklappe und hochgeklapptem Sitz, Rundholzpfosten mit roten Haken und Klopapier, A-Streben an der Rückwand, Fenster oben, Gießkanne, Besen, Laterne, Pultdach.
+- Klohäuschen (OSM-Position, Tür zur Böschung, vom Weg abgewandt; Trampelpfad führt ums Klo herum): waagerechte Bretter, Sitzbank mit runder Holzklappe und hochgeklapptem Sitz, Rundholzpfosten mit roten Haken und Klopapier, A-Streben an der Rückwand, Fenster oben, Gießkanne, Besen, Laterne, Pultdach.
 - Gelände unter beiden weitgehend eingeebnet; Dächer werden in der Innenansicht mit ausgeblendet; Kamerafahrt schaut in beide hinein.
 
 ## Tag/Nacht, Himmel, Effekte
@@ -55,6 +55,7 @@ Baue im Ordner `~/ai/karlshuette/` eine animierte 3D-Voxel-Szene der **Karlshüt
 - Wetterlagen klar / bewölkt / Schnee bzw. Regen / Nebel / Sturm / Gewitter (Sommer) mit weichen Übergängen; Auswahl im Panel (Auto, Klar, Schnee|Regen, Nebel, Sturm, Gewitter) und Statuszeile „Lage · Wind x m/s · Neuschnee y cm · nass“.
 - Wind aus WSW (reale Richtung in Szene gedreht), langsame Richtungsänderung, Böen (Überlagerung + zufällige Stöße). Wirkt auf Bäume (Vertex-Biegung ∝ Höhe², Instanz-Fichten per instanceMatrix, nahe Bäume per Fußpunkt-Attribut), Schnee, Regen, Rauch, Feuer, Wolkenzug und Ton.
 - Schneesimulation: bis 48 000 Flocken über einer Höhenkarte des Geländes, Drift aus aufsummiertem Wind, Wirbel je nach Windstärke, verschwinden am Boden. Neuschnee-Decke wächst bei Schneefall, taut bei Sonne; Shader legt sie fleckig (mit dem Wind wandernde Verwehungen) auf freie Oberseiten – der Mesher liefert pro Oberseite die Himmelssicht (frei / unter Nadeln halb / unter Dach nichts). Schneefegen am Boden ab ca. 6 m/s, Schnee stäubt bei Böen aus Fichtenkronen (mit Plopp-Geräusch).
+- **Schneedecke mit echter Höhe** (`src/snowpack.js`): Schneehöhe je 25-cm-Feld über der höchsten freien Oberseite, wächst in Szenenzeit (Zeitraffer bringt über Nacht sichtbar Schnee), Verwehungen im Windschatten / Abtrag im Luv (massenerhaltend), Tauen, Dach max. 35 cm; Fußspuren entlang der Trampelpfade, die wieder zuschneien; Darstellung per Vertex-Shader aus Höhentexturen (feste Geometrie, 60 FPS).
 - Regen als Schlieren in Fallrichtung, nasse Flächen dunkler; Nebel/Bewölkung über Fog-Dichte, grauen Himmel (Sonne/Mond/Sterne verschwinden), größere, tiefere, dunklere Wolken; Gewitter mit flackernden Blitzen (Himmel, Wolken, Licht) und verzögertem Donner.
 
 ## Kamera & Bedienung

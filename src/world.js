@@ -27,6 +27,14 @@ export const SHED = GEO.buildings.find((b) => b.size[0] > 4) || { c: [13.7, 11.2
 export const KLO = GEO.buildings.find((b) => b.size[0] <= 4) || { c: [-31.3, 1.2], rot: 0, size: [3, 2.4] };
 const LOGS = { x0: 24, x1: 32, z: 10.6 };     // Holzpolter am Erdweg Richtung Wegkreuzung (Foto-GPS)
 const FIRE = [-7.8, 0.8];
+// Trampelpfade der Hüttengäste (für Fußspuren im Schnee)
+const DOOR = [0.4, 2.7];
+export const FOOTPATHS = [
+  [DOOR, [-3, 3.4], [FIRE[0] + 1, FIRE[1] + 1.5]],                                  // zur Feuerstelle
+  [DOOR, [-1, 5.6], [-14, 5.0], [-24, 4.6], [KLO.c[0] + 2.2, KLO.c[1] + 1.2], [KLO.c[0] + 1.6, KLO.c[1] - 1.8], [KLO.c[0], KLO.c[1] - 1.7]],   // zum Klo, Tür zur Böschung
+  [DOOR, [3, 5.8], [SHED.c[0] - 2.5, SHED.c[1] - 2.3]],                              // zum Holzschopf
+  [[-4.2, -2.6], [-4.6, -4.6]],                                                       // Wasser holen am Bächlein hinter der Hütte
+];
 
 export function trackAt(x, z) {
   const t = tracks.nearest(x, z);
@@ -68,7 +76,7 @@ export function openness(x, z) {
 }
 
 // ---------- Gelände ----------
-const PAD = { x0: -12.5, x1: 9.5, z0: -4.5, z1: 4.6 };
+const PAD = { x0: -14, x1: 10, z0: -4.5, z1: 5.2 };   // ebenes Plateau vor und um die Hütte bis an den Erdweg
 export function terrainH(x, z, detail = 1) {
   const base = demAt(x, z);
   let h = base + (fbm2(x * 0.09, z * 0.09, 3, 11) - 0.5) * 1.1 * detail;
@@ -88,9 +96,9 @@ export function terrainH(x, z, detail = 1) {
     const m = k * (1 - smoothstep(0, 2.2, Math.hypot(ddx, ddz)));
     if (m > 0) h = lerp(h, demAt(b.c[0], b.c[1]), m);
   }
-  // Hüttenplatz eben
+  // Hüttenplatz: kleines ebenes Plateau mit kurzer Kante (ca. 1,2 m breite Böschung)
   const dx = Math.max(PAD.x0 - x, x - PAD.x1, 0), dz = Math.max(PAD.z0 - z, z - PAD.z1, 0);
-  h = lerp(h, 0, 1 - smoothstep(0, 3.2, Math.hypot(dx, dz)));
+  h = lerp(h, 0, 1 - smoothstep(0, 1.2, Math.hypot(dx, dz)));
   // Bäche (nicht unter Durchlässen/Wegen)
   const s = streams.nearest(x, z);
   if (s && !s.line.culvert && !(t && t.d - t.line.w / 2 < 0.8)) {
@@ -498,13 +506,7 @@ export function buildWorld(season, sites) {
           return n >= 2;
         },
       });
-    const door = [0.4, 2.7];
-    const paths = [
-      [door, [-3, 3.4], [FIRE[0] + 1, FIRE[1] + 1.5]],                                  // zur Feuerstelle
-      [door, [-1, 5.6], [-14, 5.0], [-24, 4.6], [KLO.c[0] + 2, KLO.c[1] + 2.6]],          // zum Klo am Weg entlang
-      [door, [3, 5.8], [SHED.c[0] - 2.5, SHED.c[1] - 2.3]],                              // zum Holzschopf
-      [[-4.2, -2.6], [-4.6, -4.6]],                                                       // Wasser holen am Bächlein hinter der Hütte
-    ];
+    const paths = FOOTPATHS;
     for (const p of paths)
       for (let i = 0; i < p.length - 1; i++) {
         const [ax, az] = p[i], [bx, bz] = p[i + 1];

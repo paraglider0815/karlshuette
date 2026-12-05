@@ -104,7 +104,7 @@ export class Weather {
     this.mode = 'auto';                    // 'auto' oder ein Preset-Name
     this.target = 'wolkig';
     this.cur = { ...PRESETS.wolkig };
-    this.next = 40;                        // Sekunden bis zum nächsten Wechsel (Auto)
+    this.next = 4;                         // Szenenstunden bis zum nächsten Wechsel (Auto)
     this.wind = new THREE.Vector3();       // m/s, Szenenrichtung
     this.speed = 0; this.gust = 0; this.boost = 0;
     this.dirWander = 0;
@@ -115,7 +115,7 @@ export class Weather {
     this.t = 0;
   }
   set(mode, jump = false) {
-    this.mode = mode; if (mode !== 'auto') this.target = mode; this.next = 60 + Math.random() * 60;
+    this.mode = mode; if (mode !== 'auto') this.target = mode; this.next = 4 + Math.random() * 6;
     if (jump) Object.assign(this.cur, PRESETS[this.target]);
   }
   label(season) { const l = LABEL[this.target]; return typeof l === 'function' ? l(season) : l; }
@@ -128,12 +128,13 @@ export class Weather {
     return 'klar';
   }
 
-  update(dt, season, sunAlt) {
+  /** dt: Echtzeit (Wind, Böen, Blitze), dh: Szenenstunden (Wetterwechsel, Nässe) */
+  update(dt, season, sunAlt, dh = dt / 7.5) {
     this.t += dt;
     const winter = season === 'winter';
     if (this.mode === 'auto') {
-      this.next -= dt;
-      if (this.next <= 0) { this.target = this._pick(season); this.next = 70 + Math.random() * 90; }
+      this.next -= dh;
+      if (this.next <= 0) { this.target = this._pick(season); this.next = 3 + Math.random() * 7; }   // alle 3–10 Szenenstunden
     }
     if (winter && this.target === 'gewitter') this.target = 'sturm';
     // weiche Übergänge (ca. 20 s), Wind etwas schneller
@@ -154,11 +155,10 @@ export class Weather {
 
     // Schneedecke: wächst bei Schneefall (in ~1,5 min von 0 auf 1), taut bei Sonne/milder Luft
     const sun = smoothstep(-2, 25, sunAlt) * (1 - 0.8 * c.cloud);
-    if (winter) this.snow = clamp(this.snow + dt * (c.precip * 0.012 - (c.precip < 0.1 ? 0.0012 + sun * 0.004 : 0)), 0, 1);
-    else this.snow = clamp(this.snow - dt * 0.05, 0, 1);
+    // this.snow (Schnee auf Ästen/Fernbereich im Shader) setzt die Schneedecke (snowpack.js)
     // Nässe: Regen macht nass, Sonne/Wind trocknen
     const rain = winter ? 0 : c.precip;
-    this.wet = clamp(this.wet + dt * (rain * 0.05 - (rain < 0.1 ? 0.004 + sun * 0.008 + c.wind * 0.004 : 0)), 0, 1);
+    this.wet = clamp(this.wet + dh * (rain * 0.4 - (rain < 0.1 ? 0.03 + sun * 0.06 + c.wind * 0.03 : 0)), 0, 1);
 
     // Blitze: Folge kurzer Lichtblitze, Donner mit Verzögerung (Entfernung)
     if (!winter && c.bolt > 0.6 && Math.random() < dt * 0.07 * c.bolt) {

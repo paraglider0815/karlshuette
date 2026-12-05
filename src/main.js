@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { meshGrid, smoothstep, clamp, lerp } from 'voxel';
 import { buildHut } from 'hut';
-import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO } from 'world';
+import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS } from 'world';
 import { buildShed, buildKlo } from 'outbuildings';
 import { Sky, celestial } from 'sky';
 import { Smoke, Fire, Flakes, Rain, TreePuffs, Fireflies } from 'fx';
 import { Weather, weatherize, LABEL } from 'weather';
+import { SnowPack } from 'snowpack';
 import { Soundscape } from 'audio';
 
 // ---------- Renderer / Szene ----------
@@ -39,6 +40,7 @@ const matOpaque = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true 
 const matTreeInst = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'inst');   // Fichten per Instancing, biegen sich
 const matTreeNear = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'attr');   // nahe Bäume (Fußpunkt als Attribut)
 const weather = new Weather();
+const snowpack = new SnowPack();
 const matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffa24c, emissiveIntensity: 0 });
 matGlass.onBeforeCompile = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace(
@@ -110,7 +112,7 @@ const TOUR = [
   { name: 'Dach mit PV',       p: [3, 11, -10],     t: [2.5, 3.2, -1.5] },
   { name: 'Böschung + Bach',   p: [-1, 5.5, -10.5], t: [-1, 0.8, -3.8] },
   { name: 'Feuerstelle',       p: [-14.5, 2.0, 3],  t: [-6.5, 0.8, -0.5] },
-  { name: 'Klohäuschen',       p: [-23.5, 2.3, 6.8], t: [-31.3, 1.3, 1.2] },
+  { name: 'Klohäuschen',       p: [-29.3, 2.6, -5.0], t: [-31.3, 1.1, 0.8] },
   { name: 'Klo innen',         p: [-30.4, 5.2, 3.6], t: [-31.3, 0.2, 1.0], in: true },
   { name: 'Anflug Hütte',      p: [-8, 3.4, 9.5],   t: [-1, 1.2, 1] },
   { name: 'Innen: Türseite',   p: [-1, 6.6, 6.2],   t: [-0.5, 0.5, -0.4], in: true },
@@ -236,10 +238,18 @@ async function build(season) {
   const sites = treeSites();
   window.__sites = sites; window.__h = (x, z) => heightAt(x, z);
   const world = buildWorld(season, sites);
-  for (const b of [buildShed(season, SHED.c, world.groundAt), buildKlo(season, KLO.c, world.groundAt)]) {
+  const outb = [buildShed(season, SHED.c, world.groundAt), buildKlo(season, KLO.c, world.groundAt)];
+  for (const b of outb) {
     addGeo(group, meshGrid(b.grid, { occluders: [b.roof] }));
     addGeo(roofGroup, meshGrid(b.roof));
   }
+  // Schneedecke mit echter Höhe (nur Winter)
+  if (season === 'winter') {
+    await step('Schneedecke vorbereiten …');
+    const solids = [{ grid: hut.grid, roof: false }, { grid: hut.roof, roof: true }];
+    for (const b of outb) solids.push({ grid: b.grid, roof: false }, { grid: b.roof, roof: true });
+    group.add(snowpack.build({ world: world.grid, trees: world.trees, solids, paths: FOOTPATHS }));
+  } else if (snowpack.mesh) { snowpack.mesh.geometry.dispose(); snowpack.mesh = null; }
   await step('Voxel verbinden …');
   addGeo(group, meshGrid(world.grid, { occluders: [world.trees] }));
   // nahe Bäume: jedem Eckpunkt den Fußpunkt des nächsten Baums mitgeben (für die Windbiegung)
@@ -395,7 +405,10 @@ function loop() {
   const W = weather.cur;
   Object.assign(sky.weather, { cloud: W.cloud, dark: W.dark, fog: W.fog, wind: W.wind, flash: weather.flash });
   const { sun, moon, at } = sky.update(h, state.season, dt, elapsed, camera.position);
-  weather.update(state.building ? 0 : dt, state.season, sun.alt);
+  const dh = state.paused || state.building ? 0 : dt * 24 / state.dayLen;          // vergangene Szenenstunden
+  weather.update(state.building ? 0 : dt, state.season, sun.alt, dh);
+  snowpack.update(dt, dh, weather, winter, sun.alt, h, state.cut > 0.5);
+  weather.snow = winter ? clamp(snowpack.meanCm / 18, 0, 1) : 0;   // Schnee auf Ästen und im Fernbereich
   const wind = windFx.copy(weather.wind).multiplyScalar(0.12);   // für Rauch und Feuer (gedämpft)
 
   // Licht
@@ -458,7 +471,7 @@ function loop() {
     wx: { speed: weather.speed, precip: W.precip },
   });
   ui.wx.textContent = `${weather.label(state.season)}${weather.mode === 'auto' ? ' (auto)' : ''} · Wind ${weather.speed.toFixed(0)} m/s`
-    + (weather.snow > 0.05 ? ` · Neuschnee ${Math.round(weather.snow * 20)} cm` : '') + (weather.wet > 0.15 ? ' · nass' : '');
+    + (snowpack.mesh && snowpack.meanCm >= 0.5 ? ` · Neuschnee ${Math.round(snowpack.meanCm)} cm` + (snowpack.maxCm > snowpack.meanCm * 1.8 + 3 ? ` (Wehen bis ${Math.round(snowpack.maxCm)})` : '') : '') + (weather.wet > 0.15 ? ' · nass' : '');
 
   // UI
   ui.clock.textContent = fmt(h);
@@ -500,7 +513,7 @@ function syncWeatherUi(season) {
 wxBtns.forEach((b) => b.addEventListener('click', () => { weather.set(b.dataset.w); syncWeatherUi(state.season); }));
 if (qs.has('weather')) weather.set(qs.get('weather'), true);
 weather.onThunder = (vol, dist) => sound.thunder(vol, dist);
-window.__weather = weather;
+window.__weather = weather; window.__snow = snowpack;
 // Ton: Browser erlauben Audio erst nach einer Nutzeraktion
 const soundBtn = document.getElementById('sound'), soundCta = document.getElementById('soundcta');
 const syncSound = () => {

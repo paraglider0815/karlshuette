@@ -121,7 +121,7 @@ export function buildShed(season, c, groundAt) {
 }
 
 // ---------------- Klohäuschen ----------------
-// Tür zum Weg (+z). Innen: Sitzbank rechts mit runder Holzklappe und hochgeklapptem Holzsitz,
+// Tür zur Böschung (-z), vom Weg abgewandt. Innen: Sitzbank rechts mit runder Holzklappe und hochgeklapptem Holzsitz,
 // Rundholzpfosten mit roten Haken und Klopapier, A-Streben an der Rückwand, Fenster oben,
 // Gießkanne, Besen, Laterne. Waagerechte Bretter, Pultdach.
 export function buildKlo(season, c, groundAt) {
@@ -132,13 +132,14 @@ export function buildKlo(season, c, groundAt) {
   for (let a = 0; a <= 2; a++) for (let b = 0; b <= 2; b++) gmax = Math.max(gmax, groundAt(c[0] + (a / 2 - 0.5) * W * V, c[1] + (b / 2 - 0.5) * D * V));
   const floorY = gmax + 0.15;
   const { g, roof } = frame(x0, z0, W + 2 * O, D + 2 * O, floorY, F, F + 26);
-  const P = (i, j, k, kind, col) => g.set(i + O, j, k + O, kind, col);
-  const R = (i, j, k, kind, col) => roof.set(i + O, j, k + O, kind, col);
+  // lokal ist k = D-1 die Türseite; gebaut wird gespiegelt, damit die Tür zur Böschung (-z) zeigt
+  const P = (i, j, k, kind, col) => g.set(i + O, j, D - 1 - k + O, kind, col);
+  const R = (i, j, k, kind, col) => roof.set(i + O, j, D - 1 - k + O, kind, col);
   const top = (k) => F + 17 + Math.round((k * 2) / (D - 1));   // zur Tür hin höher
   const OUT = (i, j, k) => { let col = vary(0xb29c82, 0.08, hash3(j >> 1, i + k, 3)); if (j % 2 === 0) col = shade(col, 0.9); return vary(col, 0.03, hash3(i, j, k)); };
 
   for (let i = 0; i < W; i++) for (let k = 0; k < D; k++) {
-    const gy = Math.floor((groundAt(x0 + (i + O + 0.5) * V, z0 + (k + O + 0.5) * V) - g.oy) / V);
+    const gy = Math.floor((groundAt(x0 + (i + O + 0.5) * V, z0 + (D - 1 - k + O + 0.5) * V) - g.oy) / V);
     const corner = (i === 0 || i === W - 1) && (k === 0 || k === D - 1);
     if (corner) for (let j = Math.max(0, gy - 1); j < F; j++) P(i, j, k, K.SOLID, vary(0x75706a, 0.1, hash3(i, j, k)));
     P(i, F, k, K.WOOD, i % 3 === 2 ? 0x6a5340 : vary(0xa98763, 0.07, hash3(i >> 1, F, k)));   // Dielen

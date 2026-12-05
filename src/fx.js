@@ -119,7 +119,7 @@ function hmUniforms() { return { uHM: { value: null }, uHMo: { value: new THREE.
  * aufsummierten Wind, wirbeln je nach Windstärke, verschwinden am Boden und starten oben neu.
  */
 export class Flakes {
-  constructor(scene, { count = 48000, H = 30, R = 36, size = 62, alpha = 0.85, fall = 1, seed = 12 } = {}) {
+  constructor(scene, { count = 30000, H = 30, R = 36, size = 55, alpha = 0.85, fall = 1, seed = 12 } = {}) {
     const rr0 = rng(seed);
     const pos = new Float32Array(count * 3), rr = new Float32Array(count);
     for (let i = 0; i < count; i++) { pos.set([(rr0() - 0.5) * 2 * R, rr0() * H, (rr0() - 0.5) * 2 * R], i * 3); rr[i] = rr0(); }
@@ -145,7 +145,7 @@ export class Flakes {
           vec3 p = vec3(xz.x, groundAt(xz) + y + 0.05, xz.y);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp(uSz / -mv.z, 1.0, 7.0) * uPR;
+          gl_PointSize = clamp(uSz / -mv.z, 1.0, 4.5) * uPR;
           vA = clamp(1.0 - (-mv.z - uR * 1.1) / (uR * 0.8), 0.0, 1.0) * smoothstep(0.0, 0.4, y) * smoothstep(uH, uH * 0.8, y);
         }`,
       fragmentShader: `uniform float uL, uA; varying float vA; void main(){ gl_FragColor = vec4(vec3(0.92,0.95,1.0) * uL, uA * vA); }`,
