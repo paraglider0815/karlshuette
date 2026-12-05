@@ -23,8 +23,8 @@ const tracks = new LineIndex(GEO.tracks, { cell: 8, pad: 12 });
 const streams = new LineIndex(STREAMS, { cell: 8, pad: 6 });
 const cliffs = new LineIndex(GEO.cliffs.map((pts) => ({ pts })), { cell: 8, pad: 6 });
 
-const SHED = GEO.buildings.find((b) => b.size[0] > 4) || { c: [13.7, 11.2], rot: Math.PI, size: [6.3, 5] };
-const KLO = GEO.buildings.find((b) => b.size[0] <= 4) || { c: [-31.3, 1.2], rot: 0, size: [3, 2.4] };
+export const SHED = GEO.buildings.find((b) => b.size[0] > 4) || { c: [13.7, 11.2], rot: Math.PI, size: [6.3, 5] };
+export const KLO = GEO.buildings.find((b) => b.size[0] <= 4) || { c: [-31.3, 1.2], rot: 0, size: [3, 2.4] };
 const LOGS = { x0: 24, x1: 32, z: 10.6 };     // Holzpolter am Erdweg Richtung Wegkreuzung (Foto-GPS)
 const FIRE = [-7.8, 0.8];
 
@@ -81,6 +81,12 @@ export function terrainH(x, z, detail = 1) {
     const e = t.d - t.line.w / 2;
     const m = 1 - smoothstep(0.1, 2.4, e);
     if (m > 0) h = lerp(h, demAt(t.px, t.pz) - 0.08 - 0.02 * Math.max(0, t.d - 0.3), m);
+  }
+  // Plätze unter Holzschopf und Klohäuschen weitgehend eingeebnet (etwas Hang bleibt, Steine darunter)
+  for (const [b, hx, hz, k] of [[SHED, 2.8, 2.0, 0.75], [KLO, 1.1, 1.2, 0.85]]) {
+    const ddx = Math.max(Math.abs(x - b.c[0]) - hx, 0), ddz = Math.max(Math.abs(z - b.c[1]) - hz, 0);
+    const m = k * (1 - smoothstep(0, 2.2, Math.hypot(ddx, ddz)));
+    if (m > 0) h = lerp(h, demAt(b.c[0], b.c[1]), m);
   }
   // Hüttenplatz eben
   const dx = Math.max(PAD.x0 - x, x - PAD.x1, 0), dz = Math.max(PAD.z0 - z, z - PAD.z1, 0);
@@ -344,7 +350,7 @@ export function buildWorld(season, sites) {
     for (const dz of [1, 5]) B(ix, y, iz + dz, ix + 1, y + 1, iz + dz + 1, K.WOOD, W(2));
     for (const bx of [ix - 2, ix + 4]) {
       B(bx, y + 1, iz, bx, y + 1, iz + 7, K.WOOD, W(3));
-      for (const dz of [1, 6]) g.set(bx, y, iz + dz, K.WOOD, vary(0x6f6152, 0.08, dz));
+      for (const dz of [1, 6]) g.set(bx, y, iz + dz, K.WOOD, vary(0x6f6152, 0.08, hash3(dz, 17, 29)));
     }
   }
 
@@ -360,75 +366,7 @@ export function buildWorld(season, sites) {
       }
   };
 
-  // --- Holzschopf (OSM-Gebäude, senkrechte Bretter, Pultdach, auf Steinen, Doppeltür zum Weg) ---
-  {
-    const L = 5.0, D = 3.4;                   // Wandmaß (OSM-Umriss inkl. Dachüberstand ca. 6,3 × 5 m)
-    const rot = Math.round(SHED.rot / (Math.PI / 2)) * (Math.PI / 2);   // achsenparallel
-    const fy = ground(SHED.c[0], SHED.c[1] - D / 2 - 0.5) + 1;
-    const done = new Set();
-    placeRect(SHED.c[0], SHED.c[1], rot, L, D, (ix, iz, u, v) => {
-      const key = ix * 4096 + iz;
-      if (done.has(key)) return; done.add(key);
-      const inside = Math.abs(u) <= L / 2 && Math.abs(v) <= D / 2;
-      const vz = -v; // +vz = Rückseite (vom Weg weg)
-      const roofY = fy + 10 - Math.round((vz + D / 2 + 0.75) * 0.55);
-      g.set(ix, roofY, iz, K.ROOF, vary(0x5b5d5e, 0.05, hash3(ix, iz, 9)));
-      if (!inside && (ix % 3 === 0) && Math.abs(u) <= L / 2) g.set(ix, roofY - 1, iz, K.WOOD, 0x6e5a46); // Sparren
-      if (!inside) return;
-      const b = ix + iz * 3;
-      let c = vary(hash3(b, 1, 1) < 0.5 ? 0x75644f : 0x8a7660, 0.1, hash3(b, 2, 2));
-      if (b % 4 === 0) c = shade(c, 0.75);
-      const wall = Math.abs(u) > L / 2 - 0.3 || Math.abs(v) > D / 2 - 0.3;
-      if (!wall) {
-        // innen: Bretterboden, Brennholz gestapelt (hinten hoch, vorn frei), Hackklotz
-        g.set(ix, fy, iz, K.WOOD, vary(0xb08a5e, 0.06, hash3(ix >> 1, fy, iz)));
-        const stackH = vz > -D / 2 + 1.0 ? 7 : 0;
-        for (let y = fy + 1; y <= fy + stackH; y++)
-          g.set(ix, y, iz, K.WOOD, vary(hash3(ix, y, iz) < 0.5 ? 0xd9b27a : 0xa97f4d, 0.12, hash3(ix + 3, y, iz)));
-        for (let y = fy + 7; y < roofY; y++) if (y === roofY - 1 && ix % 2 === 0) g.set(ix, y, iz, K.WOOD, 0x6e5a46);
-        return;
-      }
-      // Wand: senkrechte Bretter, oben Lattung mit Luftspalten (man sieht das Holz durchschimmern)
-      for (let y = fy; y < roofY; y++) {
-        if (y > fy + 5 && (ix + iz) % 3 === 0 && Math.abs(v) <= D / 2 - 0.3 + 1) continue;
-        g.set(ix, y, iz, K.WOOD, vary(c, 0.04, hash3(ix, y, iz)));
-      }
-      // Doppeltür auf der Wegseite
-      if (vz < -D / 2 + 0.3 && Math.abs(u) < 0.8) {
-        for (let y = fy; y <= fy + 7; y++) {
-          let dc = vary(0xa98256, 0.07, hash3(ix, y, 5));
-          if (y === fy + 1 || y === fy + 6) dc = 0x8d6a45;
-          if (Math.abs(u) < 0.13) dc = shade(dc, 0.8);
-          if (u > 0 && Math.abs((y - fy) / 7 - (u / 0.8)) < 0.12) dc = 0x8c6a42;        // Z-Strebe am rechten Flügel
-          if (u < -0.6 && (y === fy + 2 || y === fy + 6)) dc = 0x8e9396;                  // Bänder links
-          g.set(ix, y, iz, K.WOOD, dc);
-        }
-      }
-      // Steine darunter (Hang)
-      if ((Math.abs(Math.abs(u) - L / 2) < 0.3 || Math.abs(u) < 0.2) && Math.abs(Math.abs(v) - D / 2) < 0.3)
-        for (let y = T(ix, iz) + 1; y < fy; y++) g.set(ix, y, iz, K.SOLID, vary(0x7a6a62, 0.12, hash3(ix, y, iz)));
-    });
-  }
-
-  // --- Klohäuschen (OSM-Gebäude), Tür zum Weg ---
-  {
-    const cx = KLO.c[0], cz = KLO.c[1], ix0 = IX(cx) - 2, iz0 = IZ(cz) - 2;
-    const fy = ground(cx, cz) + 1;
-    for (let dx = 0; dx < 6; dx++) for (let dz = 0; dz < 6; dz++) {
-      for (let y = T(ix0 + dx, iz0 + dz) + 1; y < fy; y++) g.set(ix0 + dx, y, iz0 + dz, K.SOLID, vary(0x6f6a66, 0.1, hash3(dx, y, dz)));
-      const h = fy + 8 - (dz <= 1 ? 1 : 0);
-      for (let y = fy; y <= h; y++) {
-        let c = vary(0x6d5b4b, 0.1, hash3(y, 3, dx + dz));
-        if (y % 2 === 0) c = shade(c, 0.85);
-        g.set(ix0 + dx, y, iz0 + dz, K.WOOD, c);
-      }
-    }
-    for (let dx = 1; dx <= 3; dx++) for (let y = fy; y <= fy + 7; y++) g.set(ix0 + dx, y, iz0 + 6, K.WOOD, vary(0x9a7c5c, 0.06, hash3(dx, y, 4)));
-    g.set(ix0 + 3, fy + 4, iz0 + 7, K.SOLID, 0xa0a3a6);
-    g.set(ix0 + 6, fy + 6, iz0 + 2, K.SOLID, 0xc9cfd3); g.set(ix0 + 6, fy + 6, iz0 + 3, K.SOLID, 0xbcc3c8);
-    for (let dx = -1; dx <= 6; dx++) for (let dz = -1; dz <= 7; dz++)
-      g.set(ix0 + dx, fy + 9 - (dz <= 1 ? 1 : 0), iz0 + dz, K.ROOF, vary(0x6a6258, 0.06, hash3(dx, dz, 3)));
-  }
+  // Holzschopf und Klohäuschen: eigene Feinvoxel-Modelle mit Innenraum (src/outbuildings.js)
 
   // --- Holzpolter am Erdweg ---
   {
@@ -473,7 +411,7 @@ export function buildWorld(season, sites) {
   // --- Wegweiser (Schwarzwaldverein, gelb) an der Wegkreuzung ---
   {
     const x = 43.2, z = 8.6, ix = IX(x), iz = IZ(z), y = ground(x, z);
-    for (let h = 0; h < 9; h++) g.set(ix, y + h, iz, K.WOOD, vary(0x6e6152, 0.07, h));
+    for (let h = 0; h < 9; h++) g.set(ix, y + h, iz, K.WOOD, vary(0x6e6152, 0.07, hash3(h, 17, 29)));
     for (let d = -3; d <= 3; d++) if (d) g.set(ix + d, y + 8 - (d < 0 ? 1 : 0), iz, K.SOLID, Math.abs(d) === 3 ? 0xd9a91a : 0xf0c12a);
     g.set(ix, y + 6, iz + 1, K.SOLID, 0xf4f4f0); g.set(ix, y + 5, iz + 1, K.SOLID, 0xc0392b);
   }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { meshGrid, smoothstep, clamp, lerp } from 'voxel';
 import { buildHut } from 'hut';
-import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH } from 'world';
+import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO } from 'world';
+import { buildShed, buildKlo } from 'outbuildings';
 import { Sky, celestial } from 'sky';
 import { Smoke, Fire, Snowfall, Fireflies } from 'fx';
 import { Soundscape } from 'audio';
@@ -98,6 +99,7 @@ const INTRO_SEC = 24, INTRO_R = 90, INTRO_PHI = 0.72;
 const TOUR = [
   { name: 'Türseite',          p: [4, 2.4, 10.5],   t: [0, 1.4, 1] },
   { name: 'Holzschopf',        p: [6.5, 2.6, 4.2],  t: [13.7, 1.4, 11.2] },
+  { name: 'Holzschopf innen',  p: [13.4, 8.2, 8.4], t: [13.7, 0.2, 11.4], in: true },
   { name: 'Holzpolter',        p: [16, 5.0, 1.5],   t: [28, 1.0, 10.6] },
   { name: 'Wegkreuzung',       p: [43, 3.4, 6.8],   t: [35.5, 1.0, -0.5] },
   { name: 'Rückflug',          p: [14, 7.5, 3.5],   t: [3, 2.0, -1] },
@@ -105,6 +107,7 @@ const TOUR = [
   { name: 'Böschung + Bach',   p: [-1, 5.5, -10.5], t: [-1, 0.8, -3.8] },
   { name: 'Feuerstelle',       p: [-14.5, 2.0, 3],  t: [-6.5, 0.8, -0.5] },
   { name: 'Klohäuschen',       p: [-23.5, 2.3, 6.8], t: [-31.3, 1.3, 1.2] },
+  { name: 'Klo innen',         p: [-30.4, 5.2, 3.6], t: [-31.3, 0.2, 1.0], in: true },
   { name: 'Anflug Hütte',      p: [-8, 3.4, 9.5],   t: [-1, 1.2, 1] },
   { name: 'Innen: Türseite',   p: [-1, 6.6, 6.2],   t: [-0.5, 0.5, -0.4], in: true },
   { name: 'Innen: Küche',      p: [5.5, 7.2, -4],   t: [1.2, 0.5, 0.3], in: true },
@@ -229,6 +232,10 @@ async function build(season) {
   const sites = treeSites();
   window.__sites = sites; window.__h = (x, z) => heightAt(x, z);
   const world = buildWorld(season, sites);
+  for (const b of [buildShed(season, SHED.c, world.groundAt), buildKlo(season, KLO.c, world.groundAt)]) {
+    addGeo(group, meshGrid(b.grid));
+    addGeo(roofGroup, meshGrid(b.roof));
+  }
   await step('Voxel verbinden …');
   addGeo(group, meshGrid(world.grid));
   const tWorld = performance.now();

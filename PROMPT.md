@@ -41,6 +41,11 @@ Baue im Ordner `~/ai/karlshuette/` eine animierte 3D-Voxel-Szene der **Karlshüt
 - Winter: Schnee, Fußspuren zur Feuerstelle, zum Klo, zum Schopf und zum Graben. Sommer: Gras, Blumen, Lupinen am Wegrand, Nadelstreu im Wald.
 - Quellenangabe: © OpenStreetMap-Mitwirkende (ODbL), EU-DEM (Copernicus) via OpenTopoData.
 
+## Nebengebäude mit Innenraum (`src/outbuildings.js`, Voxel 12,5 cm)
+- Holzschopf (OSM-Position, Tür zur Wegseite, ein Flügel offen): Bretterboden auf Steinsockel, senkrechte Bretter mit Luftspalten und Querriegel, Mittelpfosten, Brennholz links und hinten aufgeschichtet, Hackklotz, Regal mit schwarzer Pfanne, Grillrost, Schaufeln, blaue Bügelsäge, Karton mit Anfeuerholz, Pultdach.
+- Klohäuschen (OSM-Position, Tür zum Weg): waagerechte Bretter, Sitzbank mit runder Holzklappe und hochgeklapptem Sitz, Rundholzpfosten mit roten Haken und Klopapier, A-Streben an der Rückwand, Fenster oben, Gießkanne, Besen, Laterne, Pultdach.
+- Gelände unter beiden weitgehend eingeebnet; Dächer werden in der Innenansicht mit ausgeblendet; Kamerafahrt schaut in beide hinein.
+
 ## Tag/Nacht, Himmel, Effekte
 - Echter Sonnenstand für 48,44° N / 8,27° O (Winter Deklination −20,6°, Sommer +21,8°), Mond ungefähr gegenüber (Vollmond). Himmels-Shader mit Farb-Keyframes nach Sonnenhöhe (Nacht → Dämmerung rosa/orange → Tag), Sonnenscheibe, Mond mit Kratern und Halo, 2600 funkelnde Sterne, die sich um den Himmelspol drehen, treibende Voxelwolken.
 - Ein schattenwerfendes Richtungslicht (Sonne, nachts Mond, bläulich ca. 1,25), Hemisphärenlicht, nachts höhere Belichtung (bis 1,45).
@@ -49,7 +54,7 @@ Baue im Ordner `~/ai/karlshuette/` eine animierte 3D-Voxel-Szene der **Karlshüt
 ## Kamera & Bedienung
 - Eigene Orbit-Steuerung (Ziehen drehen, Rechtsklick/Shift verschieben, Scrollen/Pinch zoomen, Bodenkollision).
 - **Anflug beim Laden**: Start 90 m entfernt, steil von oben (phi 0,72), 24 s gleichmäßig (logarithmisch) heranzoomen mit leichter Spirale, nahtlos in die Kamerafahrt; Maus/Touch bricht ab, Klicks aufs Bedienfeld nicht.
-- **Kamerafahrt** über Wegpunkte (Catmull-Rom, an jedem Highlight kurz verweilen): Türseite → Holzschopf → Holzpolter → Wegkreuzung mit Brennholzstapeln → über die Lichtung → Dach mit PV → Böschung mit Bächlein → Feuerstelle → Klohäuschen → Hütte → drei Innenansichten mit abgenommenem Dach (Türseite, Küche, Essecke) → Überblick; Bahn gegen Baumstandorte geprüft, startet nach 10 s ohne Eingabe.
+- **Kamerafahrt** über Wegpunkte (Catmull-Rom, an jedem Highlight kurz verweilen): Türseite → Holzschopf (+ innen) → Holzpolter → Wegkreuzung mit Brennholzstapeln → über die Lichtung → Dach mit PV → Böschung mit Bächlein → Feuerstelle → Klohäuschen (+ innen) → Hütte → drei Innenansichten mit abgenommenem Dach (Türseite, Küche, Essecke) → Überblick; Bahn gegen Baumstandorte geprüft, startet nach 10 s ohne Eingabe.
 - Panel unten links (Glas-Optik, deutsch): Uhrzeit groß + Tagesphase + Monat (Januar/Juli), Zeit-Regler, Pause (Leertaste), Tempo langsam/normal/schnell (Tag = 480/180/50 s), Winter/Sommer (baut die Welt neu), Schneefall, Kamerafahrt, Ton. Titel oben links „Karlshütte – Holzwald · Bad Rippoldsau-Schapbach · Schwarzwald“, Ladeanzeige. Start: Winter, 15:36.
 
 ## Klangkulisse (`src/audio.js`, Web Audio, keine Dateien)
