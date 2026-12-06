@@ -15,6 +15,7 @@
   .title h1 { margin: 0; font: 600 30px/1.05 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: .3px; }
   .title p { margin: 4px 0 0; color: var(--ink); opacity: .82; font-size: 12.5px; letter-spacing: .4px; }
   #weather { width: 100%; display: flex; } #weather button { flex: 1 1 auto; padding-left: 4px; padding-right: 4px; font-size: 12px; }
+body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppycap, body.hideui .help, body.hideui #soundcta { display: none !important; }
 #wx { font-size: 12px; opacity: .78; margin: -2px 0 6px; letter-spacing: .01em; min-height: 15px; }
 #panel { position: fixed; left: 18px; bottom: 18px; width: 340px; padding: 14px 16px 12px; border-radius: 14px;
     background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);

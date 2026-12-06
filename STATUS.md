@@ -6,7 +6,8 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 - **Einzeldatei:** `dist/karlshuette.html` per Doppelklick öffnen (alles eingebettet, offline).
 - **Entwicklung:** `python3 -m http.server 8777` im Projektordner, dann http://127.0.0.1:8777/
 - Nach Änderungen an `src/` die Einzeldatei neu bauen: `python3 build.py`
-- URL-Parameter zum Testen: `?t=19.5` (Uhrzeit), `&season=summer`, `&pause`, `&notour`, `&nointro`, `&view=theta,phi,radius`
+- Projektbeschreibung mit Screenshots: `README.md` (Bilder in `docs/img/`, erzeugt mit Headless-Chrome und `?hideui`)
+- URL-Parameter zum Testen: `?t=19.5` (Uhrzeit), `&season=summer`, `&pause`, `&notour`, `&nointro`, `&view=theta,phi,radius`, `&target=x,y,z`, `&inside`, `&hideui`, `&weather=…`
 - Beim Aufruf: Anflug aus 90 m Entfernung, 24 s lang gleichmäßig heranzoomen, dann nahtlos in die Kamerafahrt (Konstanten `INTRO_*` in `src/main.js`). Maus/Touch bricht den Anflug ab.
 
 ## Diskette „Bilder Karlshütte 12_2026“ (Foto-Download)

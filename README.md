@@ -1,0 +1,131 @@
+# Karlshütte – Voxel-Szene
+
+Animierte 3D-Voxel-Szene der **Karlshütte**, einer Forsthütte im Holzwald bei Bad Rippoldsau-Schapbach im Schwarzwald, für den Browser.
+Hütte, Nebengebäude und Umgebung sind nach eigenen Fotos (2024–2026), OpenStreetMap und einem echten Höhenmodell nachgebaut.
+Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee, eine Klangkulisse und eine Kamerafahrt über alle Highlights.
+
+**Live:** https://<EIGENER-SERVER>
+
+![Karlshütte im Winter, Nachmittag](docs/img/01-winter-nachmittag.jpg)
+
+| | |
+|---|---|
+| ![Abends mit Lagerfeuer](docs/img/02-nacht-feuer.jpg) | ![Sommer von oben](docs/img/03-sommer-luftbild.jpg) |
+| Abends: Fensterlicht, Laterne, Lagerfeuer | Sommer von oben: Lichtung, Erdweg, Holzschopf, Bächlein an der Böschung |
+| ![Innenraum mittags](docs/img/04-innenraum.jpg) | ![Innenraum abends](docs/img/05-innenraum-abend.jpg) |
+| Innenraum mit abgenommenem Dach | … und abends mit Tischlampe und Herdfeuer |
+| ![Sturm mit Schneedecke](docs/img/06-sturm-schneedecke.jpg) | ![Gewitter im Sommer](docs/img/07-gewitter.jpg) |
+| Sturm: Schneetreiben, wachsende Schneedecke | Gewitter: Regen, nasse Flächen, Blitze |
+| ![Dach mit PV-Modulen](docs/img/09-dach-pv.jpg) | |
+| Rückseite: zwei PV-Module am Kaminende, Böschung mit Bächlein | |
+
+## Was die Szene zeigt
+
+- **Hütte** (Voxel 12,5 cm): Blockbohlen, Ziegeldach mit Schneefang, Edelstahlkamin, zwei PV-Module, Fenster mit roten Tupfen-Vorhängen, ForstBW-Schild, Bänke, Regentonnen, Eiszapfen.
+- **Innenraum**: Essecke mit Eckbank und Tisch, Bett, Kommode, Garderobe, Geschirrregal, Küche mit Holzherd, Ofenrohr, Wäscheständer und steiler Treppe zum Dachboden mit Matratzen. Den Innenraum zeigt der Knopf „Innenraum“ (Taste `i`), dann wird das Dach abgenommen.
+- **Holzschopf und Klohäuschen** mit Innenraum: Brennholz, Hackklotz, Werkzeug bzw. Sitzbank, Rundholz mit Klopapier, Laterne.
+- **Umgebung nach Geodaten**:
+  - Gelände aus dem EU-DEM (25 m), die Hütte auf einem kleinen Plateau.
+  - Wege und Bäche aus OpenStreetMap, dazu Holzpolter, Brennholzstapel an der Wegkreuzung und eine Feuerstelle aus Buntsandstein.
+  - Fichtenwald mit 6 000 Bäumen in drei Detailstufen, bis 720 m Horizont.
+- **Tag und Nacht**:
+  - Echter Sonnen- und Mondstand für 48,44° N, Sterne um den Himmelspol, Wolken.
+  - Abends gehen die Lichter in der Hütte an, das Lagerfeuer brennt, aus dem Kamin steigt Rauch, im Sommer fliegen Glühwürmchen.
+- **Wetter** (Auto oder manuell):
+  - **Wetterlagen**: klar, bewölkt, Schnee bzw. Regen, Nebel, Sturm, Gewitter.
+  - **Wind** aus WSW mit Böen. Er biegt die Bäume und treibt Flocken, Regen, Rauch, Feuer und Wolken.
+  - **Schneedecke mit echter Höhe**: Sie wächst in Szenenzeit, im Zeitraffer bringt eine Nacht sichtbar Schnee.
+  - **Verwehungen** im Windschatten, Abtrag an windexponierten Stellen, Tauen bei Sonne.
+  - **Fußspuren** der Hüttengäste, die wieder zuschneien.
+  - Regen macht Flächen nass. Gewitter bringen Blitze und Donner.
+- **Klangkulisse** (Web Audio, ohne Audiodateien): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
+- **Kamera**:
+  - Anflug aus 90 m beim Laden.
+  - Kamerafahrt über 16 Stationen: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Die Bahn ist gegen alle Baumstandorte geprüft.
+- **Foto-Diskette**: Download der Fotos vom Hüttenaufenthalt Ende 2026. Online ist er passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo.
+
+## Bedienung
+
+| Aktion | Maus / Taste |
+|---|---|
+| drehen | ziehen |
+| verschieben | Rechtsklick ziehen oder Shift + ziehen |
+| zoomen | Mausrad / Pinch |
+| Pause | Leertaste |
+| Innenraum | Knopf „Innenraum“ oder `i` |
+| Mittag / Nacht | `t` / `n` |
+
+Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
+
+**URL-Parameter** zum Testen und für Screenshots:
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`.
+Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__tour`, `__sound.debug()` und `__fps`.
+
+## Starten und bauen
+
+```sh
+python3 -m http.server 8777 --bind 127.0.0.1   # Entwicklung: http://127.0.0.1:8777/
+python3 build.py                               # Einzeldatei dist/karlshuette.html (offline, Doppelklick)
+python3 build.py --server                      # dist/server/ für <EIGENER-SERVER> (mit Passwort-Download)
+```
+
+Keine Abhängigkeiten außer three.js r170, das in `vendor/` liegt. Die Module laden über eine Import-Map; `build.py` bettet sie als `data:`-URLs in eine einzige HTML-Datei ein.
+
+Geodaten neu erzeugen:
+
+```sh
+python3 tools/fetch_dem.py       # EU-DEM 25 m über OpenTopoData -> geo/dem.json
+python3 tools/make_geodata.py    # geo/osm.xml + geo/dem.json   -> src/geodata.js
+```
+
+Fotos für die Diskette exportieren (aus der macOS-Fotos-Mediathek, nur lesend): `python3 export_photos.py`
+
+## Aufbau
+
+```mermaid
+flowchart LR
+  subgraph Daten
+    OSM[geo/osm.xml<br/>OpenStreetMap] --> MG[tools/make_geodata.py]
+    DEM[geo/dem.json<br/>EU-DEM 25 m] --> MG
+    MG --> GD[src/geodata.js]
+  end
+  GD --> GEO[src/geo.js<br/>Drehung, Höhen, Linien-Index]
+  GEO --> WORLD[src/world.js<br/>Gelände, Wege, Bäche, Wald, Horizont]
+  VOX[src/voxel.js<br/>Gitter, Mesher, Himmelssicht] --> HUT[src/hut.js<br/>Hütte + Innenraum]
+  VOX --> OUT[src/outbuildings.js<br/>Schopf, Klo]
+  VOX --> WORLD
+  WX[src/weather.js<br/>Wetter, Wind, Shader-Baustein] --> MAIN
+  SNOW[src/snowpack.js<br/>Schneedecke, Verwehungen, Spuren] --> MAIN
+  SKY[src/sky.js<br/>Sonne, Mond, Sterne, Wolken] --> MAIN
+  FX[src/fx.js<br/>Rauch, Feuer, Flocken, Regen] --> MAIN
+  AUD[src/audio.js<br/>Klangkulisse] --> MAIN
+  HUT --> MAIN[src/main.js<br/>Renderer, Kamera, Licht, UI]
+  OUT --> MAIN
+  WORLD --> MAIN
+  MAIN --> B[build.py] --> DIST[dist/karlshuette.html]
+```
+
+| Datei | Inhalt |
+|---|---|
+| `src/voxel.js` | Voxelgitter, Farb- und Rauschfunktionen, Mesher mit Face-Culling, Vertex-AO und Himmelssicht je Oberseite, `snowPass` |
+| `src/hut.js` | Hütte im 12,5-cm-Raster mit Innenraum; Dach, Decke und Dachboden als eigenes, ausblendbares Gitter |
+| `src/outbuildings.js` | Holzschopf und Klohäuschen mit Innenraum |
+| `src/world.js` | Detailwelt (25 cm), Fernbereich (1 m), Horizont (6 m), Bäume, Wege, Bäche, Lichtung |
+| `src/geo.js`, `src/geodata.js` | Umrechnung real → Szene (die Türseite zeigt nach NNO), Höhenabfrage, OSM-Daten |
+| `src/weather.js` | Wetterlagen, Wind und Böen, Nässe, Blitze; Shader-Baustein für Schnee, Nässe und Baumbiegung |
+| `src/snowpack.js` | Schneehöhe je 25-cm-Feld; die Darstellung berechnet der Vertex-Shader aus Höhentexturen |
+| `src/sky.js` | Himmels-Shader, Sonne, Mond, Sterne, Wolken, bedeckter Himmel, Blitzlicht |
+| `src/fx.js` | Kaminrauch, Lagerfeuer, Schneeflocken, Schneefegen, Regen, Schnee von Ästen, Glühwürmchen |
+| `src/audio.js` | prozedurale Klangkulisse mit Web Audio |
+| `src/main.js` | Renderer, Licht, Kamera (Orbit, Anflug, Kamerafahrt), Hüttenleben, UI |
+| `server/` | `download.cgi`, `.htaccess`, `robots.txt` für den passwortgeschützten Foto-Download |
+
+## Quellen
+
+- Kartendaten: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende (ODbL)
+- Höhen: EU-DEM v1.1 (Copernicus Land Monitoring Service) über [OpenTopoData](https://www.opentopodata.org/)
+- Satellitenbild (nur zur Orientierung, nicht eingebettet): Google Maps
+- Fotos: eigene Aufnahmen 2024–2026 als Vorlage, nicht in der Szene eingebettet
+- [three.js](https://threejs.org/) r170 (MIT)
+
+Mehr Details stehen in [`STATUS.md`](STATUS.md) (Stand, Deployment, offene Punkte) und [`PROMPT.md`](PROMPT.md) (vollständige Beschreibung zum Nachbauen).

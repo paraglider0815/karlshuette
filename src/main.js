@@ -203,6 +203,10 @@ if (state.tour && !qs.has('view') && !qs.has('nointro')) {
   state.intro = 0;
   Object.assign(orbit, { r: INTRO_R, gR: INTRO_R, phi: INTRO_PHI, gPhi: INTRO_PHI });
 }
+// Screenshots/Doku: ?hideui, ?inside, ?target=x,y,z
+if (qs.has('hideui')) document.body.classList.add('hideui');
+if (qs.has('inside')) state.inside = true;
+if (qs.has('target')) { const [x, y, z] = qs.get('target').split(',').map(Number); orbit.target.set(x, y, z); orbit.goalTarget.set(x, y, z); }
 if (qs.has('view')) {
   const [th, ph, r] = qs.get('view').split(',').map(Number);
   Object.assign(orbit, { theta: th, gTheta: th, phi: ph, gPhi: ph, r, gR: r });
