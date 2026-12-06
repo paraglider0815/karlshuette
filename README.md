@@ -1,3 +1,6 @@
+DISCLAIMER: This is the result of agentic coding (claude)
+
+
 # Karlshütte – Voxel-Szene
 
 Animierte 3D-Voxel-Szene der **Karlshütte**, einer Forsthütte im Holzwald bei Bad Rippoldsau-Schapbach im Schwarzwald, für den Browser.
