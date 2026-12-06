@@ -13,7 +13,7 @@ Baue im Ordner `~/ai/karlshuette/` eine animierte 3D-Voxel-Szene der **Karlshüt
 ## Technik
 - three.js r170 lokal in `vendor/three.module.min.js` (von unpkg), ES-Module per Import-Map (`three`, `voxel`, `hut`, `world`, `sky`, `fx`, `audio`, `geo`, `geodata`, `outbuildings`, `weather`).
 - Dateien: `index.html`, `src/voxel.js` (Gitter, Farben/Rauschen, Mesher mit Face-Culling + Vertex-AO, Gruppen opak/Glas/Wasser, `snowPass`), `src/hut.js`, `src/world.js`, `src/sky.js`, `src/fx.js`, `src/audio.js`, `src/main.js`.
-- `build.py` erzeugt `dist/karlshuette.html` als **Einzeldatei** (Module als `data:`-URLs in der Import-Map, läuft per Doppelklick offline).
+- `build.py --pages` erzeugt `docs/index.html` für GitHub Pages (ohne Foto-Diskette); `build.py` erzeugt `dist/karlshuette.html` als **Einzeldatei** (Module als `data:`-URLs in der Import-Map, läuft per Doppelklick offline).
 - Lokaler Test: `python3 -m http.server 8777 --bind 127.0.0.1` (ggf. außerhalb der Sandbox starten).
 - MeshLambertMaterial mit Vertexfarben, ACES-Tonemapping, PCF-Soft-Schatten (4096, ±34 m um das Ziel), FogExp2.
 - URL-Parameter: `t` (Uhrzeit), `season=summer`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`. Debug: `window.__state`, `__orbit`, `__dbg()`, `__sound.debug()`, `__fps`.

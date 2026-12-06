@@ -5,3 +5,5 @@ backup/
 # System
 .DS_Store
 __pycache__/
+# lokale Zugangsdaten/Deployment-Notizen
+*.local.md

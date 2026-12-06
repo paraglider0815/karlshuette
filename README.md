@@ -7,7 +7,7 @@ Animierte 3D-Voxel-Szene der **Karlshütte**, einer Forsthütte im Holzwald bei 
 Hütte, Nebengebäude und Umgebung sind nach eigenen Fotos (2024–2026), OpenStreetMap und einem echten Höhenmodell nachgebaut.
 Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee, eine Klangkulisse und eine Kamerafahrt über alle Highlights.
 
-**Live:** https://<EIGENER-SERVER>
+**Live:** https://paraglider0815.github.io/karlshuette/
 
 ![Karlshütte im Winter, Nachmittag](docs/img/01-winter-nachmittag.jpg)
 
@@ -45,7 +45,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 - **Kamera**:
   - Anflug aus 90 m beim Laden.
   - Kamerafahrt über 16 Stationen: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Die Bahn ist gegen alle Baumstandorte geprüft.
-- **Foto-Diskette**: Download der Fotos vom Hüttenaufenthalt Ende 2026. Online ist er passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo.
+- **Foto-Diskette** (nur lokal bzw. auf einem eigenen Server): Download der Fotos vom Hüttenaufenthalt Ende 2026, auf dem Server passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo, die Live-Seite auf GitHub Pages zeigt keine Diskette.
 
 ## Bedienung
 
@@ -69,7 +69,8 @@ Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` 
 ```sh
 python3 -m http.server 8777 --bind 127.0.0.1   # Entwicklung: http://127.0.0.1:8777/
 python3 build.py                               # Einzeldatei dist/karlshuette.html (offline, Doppelklick)
-python3 build.py --server                      # dist/server/ für <EIGENER-SERVER> (mit Passwort-Download)
+python3 build.py --pages                       # docs/index.html für GitHub Pages (ohne Foto-Diskette)
+python3 build.py --server                      # dist/server/ für einen eigenen Server (mit Passwort-Download)
 ```
 
 Keine Abhängigkeiten außer three.js r170, das in `vendor/` liegt. Die Module laden über eine Import-Map; `build.py` bettet sie als `data:`-URLs in eine einzige HTML-Datei ein.

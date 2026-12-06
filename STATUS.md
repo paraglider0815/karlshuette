@@ -47,9 +47,6 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 ## Backup
 - `backup/2026-12-05_vor-geodaten.tar.gz` – Stand vor dem Geodaten-Umbau
 
-## Online: https://<EIGENER-SERVER> (Hoster)
-- SSH (Schlüssel): `ssh <SSH-BENUTZER>@<HOST>`; Web: `/home/sites/<SITE-ID>/web/<EIGENER-SERVER>/` (index.html, download.cgi, .htaccess, robots.txt)
-- ZIP + Passwort-Hash außerhalb des Webs: `/home/sites/<SITE-ID>/karlshuette-data/` (Bilder_Karlshuette_12_2026.zip, config.json mit scrypt-Hash – Passwort nie im Klartext ablegen)
-- Download nur per Passwort über `download.cgi` (Python-CGI, kein PHP; PHP im Ordner per .htaccess gesperrt). HTTPS per Let's Encrypt (Hoster), http→https, HSTS, noindex.
-- Aktualisieren: `python3 export_photos.py && python3 build.py --server && rsync -rlt dist/server/ <SSH-BENUTZER>@<HOST>:/home/sites/<SITE-ID>/web/<EIGENER-SERVER>/ && rsync -rlt --partial dist/Bilder_Karlshuette_12_2026.zip <SSH-BENUTZER>@<HOST>:/home/sites/<SITE-ID>/karlshuette-data/` (danach `chmod 755 download.cgi`, `chmod 640` ZIP)
-- Passwort ändern: neues Passwort per stdin an das scrypt-Snippet (siehe Verlauf) → `config.json` neu schreiben.
+## Live-Seite und eigener Server
+- Öffentliche Live-Seite: https://paraglider0815.github.io/karlshuette/ (GitHub Pages aus `docs/index.html`, erzeugt mit `python3 build.py --pages`, ohne Foto-Diskette)
+- Optional eigener Server mit passwortgeschütztem Foto-Download: `python3 build.py --server` → `dist/server/` (index.html, download.cgi, .htaccess, robots.txt); ZIP und `config.json` mit scrypt-Hash liegen außerhalb des Web-Verzeichnisses in `../../karlshuette-data/`. Zugangsdaten und Pfade stehen nur lokal in `DEPLOY.local.md` (nicht im Repo).

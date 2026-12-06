@@ -2,13 +2,15 @@
 """Baut die Szene als einzelne HTML-Datei (ES-Module als data:-URLs in der Import-Map).
 
   python3 build.py           -> dist/karlshuette.html  (lokal, Doppelklick; ZIP liegt daneben)
-  python3 build.py --server  -> dist/server/           (für <EIGENER-SERVER>: index.html, download.cgi,
+  python3 build.py --server  -> dist/server/           (eigener Server: index.html, download.cgi,
                                                         .htaccess, robots.txt; Download nur mit Passwort)
+  python3 build.py --pages   -> docs/index.html        (GitHub Pages: ohne Foto-Diskette)
 """
 import base64, json, pathlib, re, shutil, sys
 
 root = pathlib.Path(__file__).parent
 server = "--server" in sys.argv
+pages = "--pages" in sys.argv
 html = (root / "index.html").read_text(encoding="utf-8")
 
 m = re.search(r'<script type="importmap">(.*?)</script>', html, re.S)
@@ -23,7 +25,11 @@ main = (root / "src/main.js").read_text(encoding="utf-8")
 html = html.replace('<script type="module" src="./src/main.js"></script>', '<script type="module">\n' + main + "\n</script>")
 
 zipinfo = root / "dist" / "Bilder_Karlshuette_12_2026.json"
-if zipinfo.exists():
+if pages:
+    # keine Fotos, keine Diskette
+    html = html.replace("</head>", "<style>#floppy, #floppycap, #pwmodal { display: none !important; }</style>\n</head>", 1)
+    print("GitHub-Pages-Variante: Diskette ausgeblendet")
+elif zipinfo.exists():
     info = json.loads(zipinfo.read_text(encoding="utf-8"))
     if server:
         info.update({"file": "download.cgi", "protected": True})
@@ -39,6 +45,8 @@ if server:
     for f in ("download.cgi", ".htaccess", "robots.txt"):
         shutil.copy2(root / "server" / f, out_dir / f)
     (out_dir / "download.php").unlink(missing_ok=True)
+elif pages:
+    out = root / "docs" / "index.html"
 else:
     out = root / "dist" / "karlshuette.html"
     out.parent.mkdir(exist_ok=True)
