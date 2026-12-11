@@ -65,7 +65,7 @@ export class LineIndex {
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const px = s.ax + dx * t, pz = s.az + dz * t;
       const d = Math.hypot(x - px, z - pz);
-      if (d < bd) { bd = d; best = { d, px, pz, line: s.line }; }
+      if (d < bd) { bd = d; const L = Math.sqrt(L2); best = { d, px, pz, line: s.line, sx: dx / L, sz: dz / L }; }
     }
     return best;
   }

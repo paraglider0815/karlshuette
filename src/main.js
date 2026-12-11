@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { meshGrid, smoothstep, clamp, lerp } from 'voxel';
 import { buildHut } from 'hut';
-import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS } from 'world';
+import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS, TREE_VARIANTS } from 'world';
 import { buildShed, buildKlo } from 'outbuildings';
 import { Sky, celestial } from 'sky';
 import { Smoke, Fire, Flakes, Rain, TreePuffs, Fireflies } from 'fx';
 import { Weather, weatherize, LABEL } from 'weather';
 import { SnowPack } from 'snowpack';
 import { Soundscape } from 'audio';
+import { Hydro } from 'water';
+import { Icicles } from 'icicles';
+import { Wildlife } from 'wildlife';
 
 // ---------- Renderer / Szene ----------
 const canvas = document.getElementById('c');
@@ -41,6 +44,9 @@ const matTreeInst = weatherize(new THREE.MeshLambertMaterial({ vertexColors: tru
 const matTreeNear = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'attr');   // nahe Bäume (Fußpunkt als Attribut)
 const weather = new Weather();
 const snowpack = new SnowPack();
+const hydro = new Hydro();
+const icicles = new Icicles(scene);
+const wildlife = new Wildlife(scene, matOpaque);
 const matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffa24c, emissiveIntensity: 0 });
 matGlass.onBeforeCompile = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace(
@@ -252,8 +258,17 @@ async function build(season) {
     await step('Schneedecke vorbereiten …');
     const solids = [{ grid: hut.grid, roof: false }, { grid: hut.roof, roof: true }];
     for (const b of outb) solids.push({ grid: b.grid, roof: false }, { grid: b.roof, roof: true });
-    group.add(snowpack.build({ world: world.grid, trees: world.trees, solids, paths: FOOTPATHS }));
+    group.add(snowpack.build({ world: world.grid, trees: world.trees, solids, paths: FOOTPATHS, noSnow: world.bedMask }));
+    snowpack.setHeatSource(world.firePit[0], world.firePit[2], 2.5);
   } else if (snowpack.mesh) { snowpack.mesh.geometry.dispose(); snowpack.mesh = null; }
+  // Bach mit veränderlichem Pegel, Pfützen; Eiszapfen an den Traufen; Wild
+  group.add(hydro.build(world.water, world.grid.size));
+  icicles.build([
+    { roof: hut.roof, body: hut.grid, heated: true, maxLen: 0.6 },
+    ...outb.map((b) => ({ roof: b.roof, body: b.grid, heated: false, maxLen: 0.32 })),
+  ], world.groundAt, season === 'winter');
+  wildlife.setWorld({ groundAt: world.groundAt, stamp: (x, z, k) => snowpack.stamp(x, z, k), season });
+  console.info('[karlshuette] Vegetation', world.veg, 'Wasserfelder', world.water.length / 7, 'Eiszapfen', icicles.list.length);
   await step('Voxel verbinden …');
   addGeo(group, meshGrid(world.grid, { occluders: [world.trees] }));
   // nahe Bäume: jedem Eckpunkt den Fußpunkt des nächsten Baums mitgeben (für die Windbiegung)
@@ -304,17 +319,17 @@ async function build(season) {
     { voxel: 1, maxD: 105, cast: false },
     { voxel: 2, maxD: 1e9, cast: false },
   ];
-  const buckets = LODS.map(() => Array.from({ length: 6 }, () => []));
+  const buckets = LODS.map(() => Array.from({ length: TREE_VARIANTS }, () => []));
   for (const s of sites) {
     if (nearSet.has(s)) continue;
     if (s.d < NEAR_TREE_R && inInner(s.x, s.z, 4)) continue;
     const li = LODS.findIndex((l) => s.d < l.maxD);
-    buckets[li][s.v].push(s);
+    buckets[li][s.vi].push(s);
   }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   let treeCount = 0;
   LODS.forEach((L, li) => {
-    for (let v = 0; v < 6; v++) {
+    for (let v = 0; v < TREE_VARIANTS; v++) {
       const list = buckets[li][v];
       if (!list.length) continue;
       const geo = meshGrid(treeVariant(v, L.voxel, season).grid).opaque;
@@ -332,7 +347,7 @@ async function build(season) {
     }
   });
 
-  puffSites = sites.filter((s) => !s.young && s.d < 60).map((s) => [s.x, heightAt(s.x, s.z), s.z, 10 + s.s * 9]);
+  puffSites = sites.filter((s) => !s.young && s.d < 60 && (s.sp === 'spruce' || s.sp === 'fir')).map((s) => [s.x, heightAt(s.x, s.z), s.z, 10 + s.s * 9]);
 
   // Alte Welt entsorgen
   if (worldGroup) {
@@ -371,6 +386,7 @@ async function build(season) {
   loading.classList.remove('show');
   state.building = false;
   window.__ready = true;
+  if (qs.get('wild') && !state.wildDone) { state.wildDone = true; for (const k of qs.get('wild').split(',')) wildlife.spawn(k); }
 }
 
 // ---------- Tageslauf ----------
@@ -390,6 +406,25 @@ const ui = {
   clock: document.getElementById('clock'), phase: document.getElementById('phase'), slider: document.getElementById('time'),
   play: document.getElementById('play'), month: document.getElementById('month'), wx: document.getElementById('wx'),
 };
+// Lagerfeuer im Lauf des Abends: anzünden (klein, viel Rauch) → anwachsen → lodern (ab und zu nachgelegt)
+// → herunterbrennen → Glut, die noch ca. 2,5 Szenenstunden nachglimmt
+const FIRE_WIN = { winter: [16.3, 22.5], summer: [19.8, 23.9] }, EMBER_H = 2.5;
+function fireLife(h, winter) {
+  const [a, b] = FIRE_WIN[winter ? 'winter' : 'summer'];
+  const L = (b - a + 24) % 24, t = (h - a + 24) % 24;
+  if (t < L) {
+    const u = t / L;
+    let flame, phase;
+    if (u < 0.1) { flame = lerp(0.1, 0.28, u / 0.1); phase = 'wird angezündet'; }
+    else if (u < 0.32) { flame = lerp(0.28, 1, smoothstep(0, 1, (u - 0.1) / 0.22)); phase = 'brennt an'; }
+    else if (u < 0.68) { flame = 1; phase = 'lodert'; }
+    else { flame = lerp(1, 0.12, smoothstep(0, 1, (u - 0.68) / 0.32)); phase = 'brennt herunter'; }
+    return { flame, ember: smoothstep(0.08, 0.45, u), smoke: u < 0.18 ? 5 * (1 - u / 0.18) : 0, phase };
+  }
+  if (t < L + EMBER_H) { const e = 1 - (t - L) / EMBER_H; return { flame: 0, ember: e * e * (3 - 2 * e), smoke: 0, phase: 'Glut' }; }
+  return { flame: 0, ember: 0, smoke: 0, phase: '' };
+}
+window.__fireLife = fireLife;
 function inRange(h, a, b) { return a <= b ? h >= a && h < b : h >= a || h < b; }
 
 const clock = new THREE.Clock();
@@ -413,6 +448,10 @@ function loop() {
   weather.update(state.building ? 0 : dt, state.season, sun.alt, dh);
   snowpack.update(dt, dh, weather, winter, sun.alt, h, state.cut > 0.5);
   weather.snow = winter ? clamp(snowpack.meanCm / 18, 0, 1) : 0;   // Schnee auf Ästen und im Fernbereich
+  hydro.update(dt, dh, weather, winter, snowpack.mesh ? snowpack.meltRate : 0);
+  const heat = winter ? (inRange(h, 6.5, 10) || inRange(h, 15.5, 23.5) ? 1 : 0.35) : (inRange(h, 7, 9) ? 1 : 0);   // Ofen
+  icicles.update(dt, dh, weather, winter, sun.alt, heat, state.cut > 0.5);
+  if (!state.building) wildlife.update(dt, elapsed, h, sun.alt, camera.position, state.paused);
   const wind = windFx.copy(weather.wind).multiplyScalar(0.12);   // für Rauch und Feuer (gedämpft)
 
   // Licht
@@ -444,20 +483,19 @@ function loop() {
     fx.windows.forEach((l) => { l.intensity = state.glow * 9 * flick; });
     fx.lantern.intensity = state.glow * 3.5 * flick;
     // Innen: Tischlampe und Raumlicht abends, Herdglut sobald geheizt wird; bei abgenommenem Dach etwas mehr Raumlicht
-    const heat = winter ? (inRange(h, 6.5, 10) || inRange(h, 15.5, 23.5) ? 1 : 0.35) : (inRange(h, 7, 9) ? 1 : 0);
     fx.inside[0].intensity = state.glow * 1.4 * flick;
     fx.inside[1].intensity = heat * 1.6 * (0.8 + 0.2 * Math.sin(elapsed * 7.3));
     fx.inside[2].intensity = state.glow * 1.1 + state.cut * 0.6;
-    const fireOn = winter ? inRange(h, 16.3, 22.5) : inRange(h, 19.8, 23.9);
-    fx.fire.update(dt, fireOn, elapsed, wind);
+    fx.fire.update(dt, fireLife(h, winter), elapsed, wind);
+    snowpack.heat = fx.fire.flame + fx.fire.ember * 0.3;           // Wärme des Feuers schmilzt Schnee ringsum
     const smokeRate = (winter ? 3 : 1.2) + state.glow * 3 + (inRange(h, 6.5, 9) ? 2 : 0);
     fx.smoke.update(dt, smokeRate, wind);
     // Niederschlag und Wind
     const pLight = clamp(at.hemiI * 0.9 + sunI * 0.08, 0.25, 1.2) + weather.flash;
-    fx.snow.update(dt, elapsed, orbit.target, pLight, winter ? W.precip : 0, weather.wind, { offMul: 0.9 });
+    fx.snow.update(dt, elapsed, orbit.target, pLight, winter ? W.precip * (1 - weather.rainFrac) : 0, weather.wind, { offMul: 0.9 });
     const driftD = winter ? smoothstep(6, 13, weather.speed) * (0.4 + 0.6 * W.precip + 0.3 * weather.snow) : 0;
     fx.drift.update(dt, elapsed, orbit.target, pLight, driftD, weather.wind, { offMul: 1.5 });
-    fx.rain.update(dt, orbit.target, pLight, winter ? 0 : W.precip, weather.wind);
+    fx.rain.update(dt, orbit.target, pLight, W.precip * weather.rainFrac, weather.wind);
     fx.puffs.update(elapsed, pLight, weather.wind);
     if (winter && weather.boost > 0.5 && weather.speed > 5 && puffSites.length && Math.random() < dt * 3) {
       const t = puffSites[Math.floor(Math.random() * puffSites.length)];
@@ -472,9 +510,18 @@ function loop() {
   if (fx) sound.update({
     dt, season: state.season, hours: h, sunAlt: sun.alt, camera, camPos: camera.position,
     camDist: camera.position.distanceTo(HUT_CENTER), firePos: state.firePos, fireLevel: fx.fire.level,
-    wx: { speed: weather.speed, precip: W.precip },
+    wx: { speed: weather.speed, precip: W.precip * weather.rainFrac, snow: W.precip * (1 - weather.rainFrac) },
+    water: { level: hydro.level, ice: winter ? hydro.ice : 0 },
   });
+  // Tropfen von den Eiszapfen hörbar, wenn die Kamera nah an der Hütte ist
+  if (sound.active && icicles.dripping && Math.random() < dt * Math.min(6, icicles.dripping * 0.15)) {
+    const d = camera.position.distanceTo(HUT_CENTER);
+    if (d < 25) sound.animal('drip', 0.12 / (1 + (d / 8) ** 2), (Math.random() - 0.5) * 0.8);
+  }
   ui.wx.textContent = `${weather.label(state.season)}${weather.mode === 'auto' ? ' (auto)' : ''} · Wind ${weather.speed.toFixed(0)} m/s`
+    + ` · ${Math.round(weather.temp)} °C`
+    + ((fl) => (fl.phase ? ` · Lagerfeuer ${fl.phase}` : ''))(fireLife(h, winter))
+    + (hydro.level > 0.95 ? ' · Bach führt Hochwasser' : hydro.level > 0.7 ? ' · Bach angeschwollen' : '')
     + (snowpack.mesh && snowpack.meanCm >= 0.5 ? ` · Neuschnee ${Math.round(snowpack.meanCm)} cm` + (snowpack.maxCm > snowpack.meanCm * 1.8 + 3 ? ` (Wehen bis ${Math.round(snowpack.maxCm)})` : '') : '') + (weather.wet > 0.15 ? ' · nass' : '');
 
   // UI
@@ -510,14 +557,24 @@ function syncWeatherUi(season) {
   wxBtns.forEach((x) => {
     if (x.dataset.w === 'nieder') x.textContent = season === 'winter' ? 'Schnee' : 'Regen';
     if (x.dataset.w === 'gewitter') x.style.display = season === 'winter' ? 'none' : '';
+    if (x.dataset.w === 'tau') x.style.display = season === 'winter' ? '' : 'none';
     x.classList.toggle('on', x.dataset.w === weather.mode);
   });
   if (season === 'winter' && weather.mode === 'gewitter') weather.set('sturm');
+  if (season !== 'winter' && weather.mode === 'tau') weather.set('nieder');
 }
 wxBtns.forEach((b) => b.addEventListener('click', () => { weather.set(b.dataset.w); syncWeatherUi(state.season); }));
 if (qs.has('weather')) weather.set(qs.get('weather'), true);
 weather.onThunder = (vol, dist) => sound.thunder(vol, dist);
 window.__weather = weather; window.__snow = snowpack;
+window.__hydro = hydro; window.__ice = icicles; window.__wild = wildlife;
+// Klang für Wild und Eis: Lautstärke nach Entfernung, Panorama nach Blickrichtung
+const placeSound = (kind, base, x, y, z) => {
+  const p = _v.set(x, y, z), d = camera.position.distanceTo(p);
+  sound.animal(kind, base / (1 + (d / 14) ** 2), sound.active ? sound._view(camera, p).pan : 0);
+};
+wildlife.onSound = (kind, x, y, z) => placeSound(kind, kind === 'fox' ? 0.5 : 0.6, x, y, z);
+icicles.onBreak = (x, y, z, len) => placeSound('clink', 0.15 + len * 0.8, x, y, z);
 // Ton: Browser erlauben Audio erst nach einer Nutzeraktion
 const soundBtn = document.getElementById('sound'), soundCta = document.getElementById('soundcta');
 const syncSound = () => {

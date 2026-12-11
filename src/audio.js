@@ -167,6 +167,42 @@ export class Soundscape {
     }
   }
 
+  /** Wild und Eis: 'bark' Rehbock schreckt, 'fox' Füchsin bellt (Ranzzeit), 'clink' Eiszapfen zerspringt, 'drip' Tropfen */
+  animal(kind, vol, pan = 0) {
+    if (!this.active || vol < 0.003) return;
+    this.events[kind] = (this.events[kind] || 0) + 1;
+    const ctx = this.ctx, t = ctx.currentTime + 0.03, d = this._voice(pan, vol);
+    if (kind === 'bark') {                      // heiseres "böö … böö"
+      const n = 2 + Math.floor(rand(0, 3));
+      for (let i = 0; i < n; i++) {
+        const s = t + i * rand(0.7, 1.1);
+        this._noise(d, s, 0.28, 0.7, 'bandpass', 650, 2.5, this.brown);
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(240, s); o.frequency.exponentialRampToValueAtTime(170, s + 0.25);
+        const bp = this._filt('bandpass', 800, 1.5), g = this._gain(0);
+        g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.4, s + 0.03); g.gain.exponentialRampToValueAtTime(0.001, s + 0.3);
+        o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + 0.32);
+      }
+    } else if (kind === 'fox') {                // Füchsin: gellender, abfallender Schrei
+      const n = 1 + Math.floor(rand(0, 3));
+      for (let i = 0; i < n; i++) {
+        const s = t + i * rand(1.2, 1.8), dur = rand(0.55, 0.85);
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(700, s); o.frequency.linearRampToValueAtTime(1250, s + 0.12); o.frequency.exponentialRampToValueAtTime(520, s + dur);
+        const lfo = ctx.createOscillator(), lg = this._gain(28); lfo.frequency.value = 23; lfo.connect(lg).connect(o.frequency);
+        const bp = this._filt('bandpass', 1500, 1.8), g = this._gain(0);
+        g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.35, s + 0.06); g.gain.setTargetAtTime(0, s + dur * 0.7, 0.08);
+        o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + dur + 0.3); lfo.start(s); lfo.stop(s + dur + 0.3);
+      }
+    } else if (kind === 'clink') {              // Eis zerspringt
+      this._noise(d, t, 0.12, 0.6, 'highpass', 3500, 0.7);
+      for (let i = 0; i < 5; i++) this._tone(d, t + rand(0, 0.12), rand(2800, 5200), rand(2600, 5000), rand(0.05, 0.14), 0.18, 'sine');
+    } else if (kind === 'drip') {               // Tropfen
+      const f = rand(1500, 2600);
+      this._tone(d, t, f, f * 1.6, 0.05, 0.25, 'sine');
+    }
+  }
+
   _crackle(vol) {
     const t = this.ctx.currentTime + rand(0.01, 0.05);
     if (Math.random() < 0.12) this._noise(this.fireBus, t, rand(0.05, 0.1), vol * 1.3, 'bandpass', rand(600, 1100), 1.5);
@@ -226,7 +262,7 @@ export class Soundscape {
     const howl = wx ? Math.max(0, wx.speed - 8) / 10 : 0;
     this.howlG.gain.setTargetAtTime(0.09 * Math.min(1, howl), now, T);
     this.howlF.frequency.setTargetAtTime(520 + 380 * Math.min(1, howl) + 120 * Math.sin(now * 0.7), now, T);
-    this.rainG.gain.setTargetAtTime(wx && !winter ? 0.22 * wx.precip : 0, now, 1.2);
+    this.rainG.gain.setTargetAtTime(wx ? 0.22 * wx.precip : 0, now, 1.2);
     this.rustleG.gain.setTargetAtTime((winter ? 0.05 : 0.11) * (0.35 + 0.8 * far) * (0.3 + this.gust), now, T);
     this.rustleF.frequency.setTargetAtTime(2600 + this.gust * 1600, now, T);
 
@@ -235,7 +271,8 @@ export class Soundscape {
     const sp = new THREE.Vector3(wp.px, 0, wp.pz);
     const sd = s.camPos.distanceTo(sp);
     const sv = this._view(s.camera, sp);
-    this.streamG.gain.setTargetAtTime((winter ? 0.2 : 0.4) * (wp.small ? 0.45 : 1) * sv.f / (1 + (sd / 9) ** 2), now, T);
+    const lvl = s.water ? clamp(s.water.level / 0.45, 0.3, 2.8) * (1 - 0.8 * s.water.ice) : winter ? 0.5 : 1;   // Pegel und Eis
+    this.streamG.gain.setTargetAtTime(0.4 * lvl * (wp.small ? 0.45 : 1) * sv.f / (1 + (sd / (9 * Math.sqrt(lvl))) ** 2), now, T);
     this.streamPan.pan.setTargetAtTime(sv.pan, now, T);
     for (const b of this.bubbles)
       if (Math.random() < 0.25) {

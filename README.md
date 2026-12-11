@@ -33,7 +33,8 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Fichtenwald mit 6 000 Bäumen in drei Detailstufen, bis 720 m Horizont.
 - **Tag und Nacht**:
   - Echter Sonnen- und Mondstand für 48,44° N, Sterne um den Himmelspol, Wolken.
-  - Abends gehen die Lichter in der Hütte an, das Lagerfeuer brennt, aus dem Kamin steigt Rauch, im Sommer fliegen Glühwürmchen.
+  - Abends gehen die Lichter in der Hütte an, aus dem Kamin steigt Rauch, im Sommer fliegen Glühwürmchen.
+  - Das Lagerfeuer wird angezündet (erst klein und qualmend), lodert, brennt herunter und glimmt als Glut nach. Rauch und Licht folgen der Phase, ringsum taut der Schnee.
 - **Wetter** (Auto oder manuell):
   - **Wetterlagen**: klar, bewölkt, Schnee bzw. Regen, Nebel, Sturm, Gewitter.
   - **Wind** aus WSW mit Böen. Er biegt die Bäume und treibt Flocken, Regen, Rauch, Feuer und Wolken.
@@ -41,6 +42,11 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - **Verwehungen** im Windschatten, Abtrag an windexponierten Stellen, Tauen bei Sonne.
   - **Fußspuren** der Hüttengäste, die wieder zuschneien.
   - Regen macht Flächen nass. Gewitter bringen Blitze und Donner.
+  - **Temperatur und Tauwetter**: Über ca. +1 °C regnet es statt zu schneien, die Schneedecke taut.
+  - **Bach mit Pegel**: Regen und Schmelzwasser lassen ihn anschwellen, er wird trüb und tritt über die Ufer; bei Frost friert er zu. Pfützen auf dem Erdweg füllen sich und frieren.
+  - **Eiszapfen** an allen Traufen wachsen, tropfen, tauen und brechen ab.
+- **Wild**: Rehe kommen in der Dämmerung zum Äsen auf die Lichtung, nachts schnürt ein Fuchs vorbei und springt im Schnee nach Mäusen. Kommt man zu nah, flüchten sie. Im Schnee bleiben Spuren.
+- **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Farne, Brombeere, Weidenröschen, Totholz.
 - **Klangkulisse** (Web Audio, ohne Audiodateien): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
 - **Kamera**:
   - Anflug aus 90 m beim Laden.
@@ -61,8 +67,8 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
-`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`.
-Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__tour`, `__sound.debug()` und `__fps`.
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,fuchs`.
+Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild`, `__tour`, `__sound.debug()` und `__fps`.
 
 ## Starten und bauen
 
@@ -100,6 +106,9 @@ flowchart LR
   VOX --> WORLD
   WX[src/weather.js<br/>Wetter, Wind, Shader-Baustein] --> MAIN
   SNOW[src/snowpack.js<br/>Schneedecke, Verwehungen, Spuren] --> MAIN
+  H2O[src/water.js<br/>Bachpegel, Pfützen] --> MAIN
+  ICE[src/icicles.js<br/>Eiszapfen] --> MAIN
+  WILD[src/wildlife.js<br/>Rehe, Fuchs] --> MAIN
   SKY[src/sky.js<br/>Sonne, Mond, Sterne, Wolken] --> MAIN
   FX[src/fx.js<br/>Rauch, Feuer, Flocken, Regen] --> MAIN
   AUD[src/audio.js<br/>Klangkulisse] --> MAIN
@@ -120,6 +129,9 @@ flowchart LR
 | `src/snowpack.js` | Schneehöhe je 25-cm-Feld; die Darstellung berechnet der Vertex-Shader aus Höhentexturen |
 | `src/sky.js` | Himmels-Shader, Sonne, Mond, Sterne, Wolken, bedeckter Himmel, Blitzlicht |
 | `src/fx.js` | Kaminrauch, Lagerfeuer, Schneeflocken, Schneefegen, Regen, Schnee von Ästen, Glühwürmchen |
+| `src/water.js` | Bachpegel, Eis und Pfützen aus Regen und Schmelzwasser |
+| `src/icicles.js` | Eiszapfen an den Traufen: Wachstum, Tropfen, Abbrechen |
+| `src/wildlife.js` | Rehe und Fuchs: Voxelmodelle, Gangarten, Verhalten, Spuren |
 | `src/audio.js` | prozedurale Klangkulisse mit Web Audio |
 | `src/main.js` | Renderer, Licht, Kamera (Orbit, Anflug, Kamerafahrt), Hüttenleben, UI |
 | `server/` | `download.cgi`, `.htaccess`, `robots.txt` für den passwortgeschützten Foto-Download |

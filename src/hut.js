@@ -423,14 +423,7 @@ export function buildHut(season) {
         return true;
       },
     });
-    // Eiszapfen an den Rinnen
-    for (let x = -34; x <= 33; x++)
-      for (const z of [23, -24]) {
-        const h = hash3(x, z, 12);
-        if (h > 0.2) continue;
-        const len = 1 + Math.floor(hash3(x, z, 13) * 4);
-        for (let i = 0; i < len; i++) P(x, 15 - i, z, K.ICE, vary(0xd5eaf5, 0.04, hash3(x, i, z)));
-      }
+    // Eiszapfen: dynamisch in src/icicles.js (wachsen, tropfen, brechen ab)
   }
 
   // ---------- Aufteilen: Dach/Decke/Dachboden (für die Innenansicht ausblendbar) und Rest ----------

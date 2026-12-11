@@ -57,6 +57,18 @@ export function nearestWater(x, z) {
   return best;
 }
 
+/** Für Wildtiere nicht begehbar: Gebäude, Feuerstelle, Tisch, Holzpolter, Rand der Detailzone */
+export function animalBlocked(x, z) {
+  if (!inInner(x, z, 3)) return true;
+  if (x > -5.6 && x < 5 && z > -4 && z < 4.6) return true;                                   // Hütte mit Bänken
+  if (x > -7.4 && x < -4.6 && z > -4.2 && z < -1.2) return true;                             // Picknickgarnitur
+  if (Math.hypot(x - FIRE[0], z - FIRE[1]) < 1.5) return true;
+  if (Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 4) return true;
+  if (Math.hypot(x - KLO.c[0], z - KLO.c[1]) < 2.3) return true;
+  if (x > LOGS.x0 - 1 && x < LOGS.x1 + 1 && Math.abs(z - LOGS.z) < 1.8) return true;
+  return false;
+}
+
 // ---------- Lichtung (nach Satellitenbild) ----------
 const ell = (x, z, cx, cz, rx, rz) => ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2;
 function capsule(x, z, ax, az, bx, bz) {
@@ -135,12 +147,51 @@ export function treeSites() {
       if (r > dens) continue;
       if (treeBlocked(x, z)) continue;
       const edge = openness(x, z) > 0.05 || (tracks.nearest(x, z)?.d ?? 99) < 7;
-      sites.push({ x, z, d, s: 0.55 + 0.45 * R(), rot: Math.floor(R() * 4), v: Math.floor(R() * 6), young: (d < 32 || edge) && R() < 0.22 });
+      const site = { x, z, d, s: 0.55 + 0.45 * R(), rot: Math.floor(R() * 4), v: Math.floor(R() * 6), young: (d < 32 || edge) && R() < 0.22 };
+      site.sp = speciesAt(x, z, edge);
+      site.vi = site.sp === 'spruce' ? site.v : site.sp === 'fir' ? 6 + (site.v & 1) : site.sp === 'beech' ? 8 + (site.v & 1) : 10;
+      sites.push(site);
     }
   return sites;
 }
 
+// Baumart nach den Fotos: Fichten, eingestreut Weißtannen, Buchengruppen, Birken am Rand
+export const TREE_VARIANTS = 11;     // 0–5 Fichte, 6–7 Weißtanne, 8–9 Buche, 10 Birke
+export const beechZone = (x, z) => fbm2(x * 0.018, z * 0.018, 2, 33);
+function speciesAt(x, z, edge) {
+  const n = beechZone(x, z), h = hash3(Math.floor(x * 7), Math.floor(z * 7), 77);
+  if (n > 0.6 && h < 0.62) return 'beech';
+  if (edge && h < 0.1) return 'birch';
+  if (h < (n < 0.42 ? 0.34 : 0.17)) return 'fir';
+  return 'spruce';
+}
+
 // ---------- Fichte (in Voxeleinheiten eines Gitters) ----------
+const LICHEN = 0x839072, MOSS = 0x5d7f30;
+/** Moos am Stammfuß, abgestorbene untere Äste mit Bartflechten (Fotos: Fichten/Tannen im Holzwald) */
+function trunkDetails(g, cx, by, cz, trunkW, crownBase, R) {
+  const vs = g.size, mossH = Math.round(1.1 / vs);
+  for (let y = 0; y < mossH; y++)
+    for (let dx = -trunkW; dx <= trunkW; dx++)
+      for (let dz = -trunkW; dz <= trunkW; dz++)
+        if (hash3(cx + dx * 3, by + y, cz + dz * 5) < 0.75 - y / mossH * 0.6) g.set(cx + dx, by + y, cz + dz, K.WOOD, vary(MOSS, 0.15, hash3(cx + dx, y, cz + dz)));
+  if (vs <= 0.25)                                                       // Moospolster um die Wurzeln
+    for (let dx = -trunkW - 1; dx <= trunkW + 1; dx++) for (let dz = -trunkW - 1; dz <= trunkW + 1; dz++)
+      if (!g.get(cx + dx, by, cz + dz) && hash3(cx + dx, by, cz + dz) < 0.55) g.set(cx + dx, by, cz + dz, K.LEAF, vary(0x6a9136, 0.12, hash3(dx, by, dz)));
+  if (vs > 0.5) return;
+  const y0 = Math.round(1.8 / vs);
+  for (let y = y0; y < crownBase - 1; y += Math.max(2, Math.round(0.7 / vs))) {
+    if (R() < 0.35) continue;
+    const a = R() * Math.PI * 2, L = 1 + Math.floor(R() * Math.max(1, 0.9 / vs));
+    let x = cx, z = cz;
+    for (let k = 1; k <= L + trunkW; k++) {
+      x = cx + Math.round(Math.cos(a) * k); z = cz + Math.round(Math.sin(a) * k);
+      g.set(x, by + y, z, K.TWIG, vary(0x5d5148, 0.12, hash3(x, y, z)));
+    }
+    if (R() < 0.7) { const n = 1 + Math.floor(R() * 2); for (let k = 1; k <= n; k++) g.set(x, by + y - k, z, K.LEAF, vary(LICHEN, 0.08, hash3(x, y - k, z))); }
+  }
+}
+
 export function spruce(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
   const trunkW = Rv > 9 ? 1 : 0;
   for (let y = 0; y < Hv * 0.93; y++)
@@ -148,6 +199,7 @@ export function spruce(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
       for (let dz = -trunkW; dz <= trunkW; dz++)
         g.set(cx + dx, by + y, cz + dz, K.WOOD, vary(0x4a3a2f, 0.1, hash3(cx + dx, y, cz + dz)));
   const crownBase = Math.max(1, Math.floor(Hv * (0.1 + R() * 0.14)));
+  if (Hv * g.size > 6) trunkDetails(g, cx, by, cz, trunkW, crownBase, R);
   const period = Math.max(2, Math.round(Hv / 13));
   const sect = [];
   for (let w = 0; w < 64; w++) { const a = []; for (let s = 0; s < 8; s++) a.push(0.72 + R() * 0.42); sect.push(a); }
@@ -171,10 +223,68 @@ export function spruce(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
         c = vary(c, 0.13, hash3(cx + dx * 3, by + y, cz + dz));
         if (ph === period - 1) c = shade(c, 0.82);
         if (winterFrost && outer && hash3(dx, y, dz + cx) < 0.08) c = mixc(c, 0xdfe8ef, 0.6);
+        if (outer && t < 0.45 && hash3(cx + dx, by + y * 3, cz + dz) < 0.03) {          // Bartflechten in der unteren Krone
+          c = vary(LICHEN, 0.08, hash3(dx, y, dz));
+          if (g.size <= 0.5 && !g.get(cx + dx, by + y - 1, cz + dz)) g.set(cx + dx, by + y - 1, cz + dz, K.LEAF, vary(LICHEN, 0.1, hash3(dx, y, dz + 1)));
+        }
         g.set(cx + dx, by + y, cz + dz, K.LEAF, c);
       }
   }
   for (let y = Hv + 1; y <= Hv + 2; y++) g.set(cx, by + y, cz, K.LEAF, tip);
+}
+
+// ---------- Weißtanne: silbergraue Rinde, waagrechte Astetagen, walzenförmig, flache Krone ----------
+export function silverFir(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
+  const trunkW = Rv > 9 ? 1 : 0;
+  for (let y = 0; y < Hv * 0.95; y++)
+    for (let dx = -trunkW; dx <= trunkW; dx++)
+      for (let dz = -trunkW; dz <= trunkW; dz++)
+        g.set(cx + dx, by + y, cz + dz, K.WOOD, vary(0x8a877f, 0.08, hash3(cx + dx, y, cz + dz)));
+  const crownBase = Math.max(1, Math.floor(Hv * (0.16 + R() * 0.12)));
+  if (Hv * g.size > 6) trunkDetails(g, cx, by, cz, trunkW, crownBase, R);
+  const period = Math.max(2, Math.round(Hv / 10));
+  const tint = R();
+  const base = mixc(0x1c3a2c, 0x23402f, tint), tip = mixc(0x355847, 0x3d6150, tint);
+  const sect = [];
+  for (let w = 0; w < 64; w++) { const a = []; for (let s = 0; s < 8; s++) a.push(0.78 + R() * 0.3); sect.push(a); }
+  for (let y = crownBase; y <= Hv; y++) {
+    const t = (y - crownBase) / (Hv - crownBase);
+    let Rl = Rv * (t < 0.72 ? 0.92 - 0.3 * t : 0.7 * Math.pow(Math.max(0, (1 - t) / 0.28), 0.5));   // walzenförmig, oben stumpf
+    const ph = (y - crownBase) % period, wi = Math.floor((y - crownBase) / period) % 64;
+    if (ph >= Math.ceil(period * 0.55) && t < 0.8) Rl = 0.6;                                         // Lücke zwischen den Etagen
+    const Rr = Rl * (1 - 0.3 * (ph / period)) + 0.5, Ri = Math.ceil(Rr);
+    for (let dx = -Ri; dx <= Ri; dx++)
+      for (let dz = -Ri; dz <= Ri; dz++) {
+        const d = Math.hypot(dx, dz);
+        if (d > Rr) continue;
+        const s = Math.floor(((Math.atan2(dz, dx) + Math.PI) / (Math.PI * 2)) * 8) % 8;
+        if (d > 1.2 && d > Rr * sect[wi][s]) continue;
+        const outer = d > Rr - 1.5;
+        if (outer && hash3(cx + dx, by + y, cz + dz) < 0.1) continue;
+        let c = vary(outer ? tip : base, 0.1, hash3(cx + dx * 3, by + y, cz + dz));
+        if (ph === 0) c = mixc(c, 0x8da698, 0.22);                       // silbrige Nadelunterseite
+        if (winterFrost && outer && hash3(dx, y, dz + cx) < 0.08) c = mixc(c, 0xdfe8ef, 0.6);
+        if (outer && t < 0.5 && hash3(cx + dx, by + y * 3, cz + dz) < 0.035) c = vary(LICHEN, 0.08, hash3(dx, y, dz));
+        g.set(cx + dx, by + y, cz + dz, K.LEAF, c);
+      }
+  }
+}
+
+// ---------- junge Buche: behält im Winter ihr rostbraunes Laub (Fotos Nov./Dez.) ----------
+function sapling(g, cx, by, cz, Hv, R, winter) {
+  const stem = 0x6f6a62;
+  for (let y = 0; y < Hv; y++) g.set(cx, by + y, cz, K.TWIG, vary(stem, 0.1, hash3(cx, by + y, cz)));
+  const n = 3 + Math.floor(R() * 4);
+  for (let i = 0; i < n; i++) {
+    const y0 = Math.floor(Hv * (0.3 + 0.65 * R())), a = R() * Math.PI * 2, L = 1 + Math.floor(R() * Math.max(1, Hv * 0.35));
+    for (let k = 1; k <= L; k++) {
+      const x = cx + Math.round(Math.cos(a) * k), z = cz + Math.round(Math.sin(a) * k), y = by + y0 + Math.floor(k * 0.4);
+      g.set(x, y, z, K.TWIG, vary(stem, 0.1, hash3(x, y, z)));
+      for (const [ox, oy, oz] of [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]])
+        if (R() < (winter ? 0.45 : 0.62) && !g.get(x + ox, y + oy, z + oz))
+          g.set(x + ox, y + oy, z + oz, K.LEAF, winter ? vary(R() < 0.55 ? 0xb5652f : 0x96532f, 0.12, R()) : vary(0x6c9c3e, 0.12, R()));
+    }
+  }
 }
 
 // ---------- Laubbaum ohne Laub (Birke/Buche) bzw. mit Laub im Sommer ----------
@@ -195,7 +305,7 @@ function branchTree(g, cx, by, cz, Hv, R, type, season, bush = false) {
       if (winter && hash3(xi, yi, zi + 3) < 0.45) c = mixc(c, 0xe3eaf0, 0.65); // Raureif
     }
     const k = rad >= 1 ? K.WOOD : K.TWIG;
-    if (rad >= 1.5 && type !== 'birch') {
+    if (rad >= 1.5 && type !== 'birch' && g.size <= 0.3) {
       for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) g.set(xi + dx, yi, zi + dz, k, c);
     } else g.set(xi, yi, zi, k, c);
   };
@@ -245,10 +355,21 @@ function groundColor(winter, x, z, ix, iz, t, s, bed, voxel) {
     if (t.edge > -0.5) c = mixc(c, 0x6f8a45, 0.4);
     return c;
   }
-  if (winter) return shade(vary(0xedf2f8, 0.025, r), 0.97 + 0.04 * noise2(x * 0.5, z * 0.5, 3));
   const forest = 1 - openness(x, z);
+  const beech = smoothstep(0.52, 0.62, beechZone(x, z));
+  const moss = smoothstep(0.58, 0.68, noise2(x * 0.45, z * 0.45, 12));
+  // Waldboden: Nadelstreu, leuchtende Moospolster, rotbraunes Buchenlaub (Fotos)
+  let floor = vary(mixc(0x4f6a33, 0x6b5a3e, noise2(x * 0.2, z * 0.2, 4)), 0.12, r);
+  if (moss > 0) floor = mixc(floor, vary(0x6e9a34, 0.1, r), moss);
+  if (beech > 0) floor = mixc(floor, vary(hash3(ix, iz, 5) < 0.5 ? 0x8a4a2a : 0x9c5a32, 0.1, r), beech * 0.9);
+  if (winter) {
+    const snow = shade(vary(0xedf2f8, 0.025, r), 0.97 + 0.04 * noise2(x * 0.5, z * 0.5, 3));
+    if (forest < 0.75 || voxel > 0.5) return snow;
+    const bare = smoothstep(0.56, 0.7, noise2(x * 0.4, z * 0.4, 14)) * smoothstep(0.75, 0.95, forest);   // unter dichten Kronen kaum Schnee
+    return bare > 0 ? mixc(snow, shade(floor, 0.85), bare * 0.9) : snow;
+  }
   let c = vary(mixc(0x6a9a3e, 0x93a94e, noise2(x * 0.35, z * 0.35, 9)), 0.1, r);
-  if (forest > 0.5) c = vary(mixc(0x4f6a33, 0x6b5a3e, noise2(x * 0.2, z * 0.2, 4)), 0.12, r);     // Waldboden, Nadelstreu
+  if (forest > 0.5) c = floor;
   return c;
 }
 
@@ -262,7 +383,7 @@ export function buildWorld(season, sites) {
   const tg = new VoxelGrid({ nx, ny: 168, nz, size: S, ox: BOUNDS.x0, oy: -10, oz: BOUNDS.z0 });
   const bases = [];
   const top = new Int16Array(nx * nz);
-  const info = new Array(nx * nz);
+  const bedMask = new Uint8Array(nx * nz);
 
   // --- Gelände ---
   for (let iz = 0; iz < nz; iz++)
@@ -288,11 +409,7 @@ export function buildWorld(season, sites) {
         else c = vary(0x744a3b, 0.12, hash3(ix >> 1, y >> 1, iz >> 1)); // Buntsandstein
         g.set(ix, y, iz, K.GROUND, c);
       }
-      if (bed) {
-        const icy = winter && noise2(x * 1.3, z * 0.7, 4) > (st.line.small ? 0.3 : 0.42);
-        if (icy) g.set(ix, t + 1, iz, K.ICE, vary(0xcfe2ee, 0.05, hash3(ix, iz, 6)));
-        else g.set(ix, t + 1, iz, K.WATER, vary(winter ? 0x6f95ab : 0x5b8aa0, 0.06, hash3(ix, iz, 7)));
-      }
+      if (bed) bedMask[ix + nx * iz] = 1;
     }
 
   const IX = (x) => g.vx(x), IZ = (z) => g.vz(z);
@@ -321,7 +438,9 @@ export function buildWorld(season, sites) {
     for (let dx = -ri; dx <= ri; dx++) for (let dz = -ri; dz <= ri; dz++) for (let dy = 0; dy <= hi; dy++) {
       const d = Math.hypot(dx / ri, dz / ri, dy / hi) + (hash3(cx + dx, dy, cz + dz) - 0.5) * 0.25;
       if (d > 1) continue;
-      g.set(cx + dx, by + dy, cz + dz, K.SOLID, vary(mixc(0x8a5141, 0x6f6660, hash3((cx + dx) >> 1, dy, (cz + dz) >> 1)), 0.1, hash3(dx, dy, dz)));
+      let c = vary(mixc(0x8a5141, 0x6f6660, hash3((cx + dx) >> 1, dy, (cz + dz) >> 1)), 0.1, hash3(dx, dy, dz));
+      if (dy >= hi * 0.45 && hash3(cx + dx, dy, cz + dz + 9) < 0.6) c = vary(winter ? 0x4d6a30 : 0x5f8a32, 0.14, hash3(dx, dy, dz + 2));   // Moos (Fotos)
+      g.set(cx + dx, by + dy, cz + dz, K.SOLID, c);
     }
   };
   const RR = rng(19);
@@ -337,9 +456,13 @@ export function buildWorld(season, sites) {
   // --- Feuerstelle: Ring aus großen roten Buntsandsteinen, Asche, Scheite, Grillrost (Fotos 2024–2026) ---
   {
     const cx = IX(FIRE[0]), cz = IZ(FIRE[1]), y = ground(FIRE[0], FIRE[1]);
-    for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) {
-      const d = Math.hypot(dx, dz), t = T(cx + dx, cz + dz);
-      if (d < 4.8) g.set(cx + dx, t, cz + dz, K.GROUND, d < 2.6 ? vary(0x2c2623, 0.15, hash3(dx, dz, 1)) : vary(winter ? 0xbfc3c6 : 0x4e3e30, 0.1, hash3(dx, dz, 2)));
+    // Asche innen; im Winter darum ein ausgetauter Ring aus nasser Erde, der fleckig in den Schnee übergeht
+    for (let dx = -9; dx <= 9; dx++) for (let dz = -9; dz <= 9; dz++) {
+      const d = Math.hypot(dx, dz) + (hash3(cx + dx, cz + dz, 3) - 0.5) * 1.6, t = T(cx + dx, cz + dz);
+      if (d < 2.6) g.set(cx + dx, t, cz + dz, K.GROUND, vary(0x2c2623, 0.15, hash3(dx, dz, 1)));
+      else if (d < 4.8) g.set(cx + dx, t, cz + dz, K.GROUND, vary(winter ? 0x4a3d33 : 0x4e3e30, 0.1, hash3(dx, dz, 2)));
+      else if (winter && d < 8.5 && hash3(cx + dx, cz + dz, 4) < smoothstep(8.5, 5, d))
+        g.set(cx + dx, t, cz + dz, K.GROUND, vary(hash3(dx, dz, 5) < 0.4 ? 0x6e7a4a : 0x5a4a3c, 0.12, hash3(dx, dz, 6)));   // nasse Erde, braunes Gras
     }
     for (let i = 0; i < 10; i++) {                                 // 10 Brocken, je ca. 40–50 cm
       const a = (i / 10) * Math.PI * 2 + hash3(i, 1, 7) * 0.3, rr = 3.3;
@@ -441,8 +564,11 @@ export function buildWorld(season, sites) {
     near.push(s);
     const ix = IX(s.x), iz = IZ(s.z), y = ground(s.x, s.z);
     const TR = rng(Math.floor(s.x * 1000 + s.z * 7));
-    if (s.young) { const H = 8 + Math.floor(TR() * 14); spruce(tg, ix, y, iz, H, H * 0.33 + 1, TR, winter); }
-    else { const H = Math.floor((10 + s.s * 9) / S); spruce(tg, ix, y, iz, H, Math.min(13, H * 0.2 + 1), TR, winter); }
+    const conifer = s.sp === 'fir' ? silverFir : spruce;
+    if (s.sp === 'beech' || s.sp === 'birch') {
+      branchTree(tg, ix, y, iz, Math.floor((s.young ? 5 + s.s * 4 : 11 + s.s * 8) / S), TR, s.sp, season);
+    } else if (s.young) { const H = 8 + Math.floor(TR() * 14); conifer(tg, ix, y, iz, H, H * 0.33 + 1, TR, winter); }
+    else { const H = Math.floor((10 + s.s * 9) / S); conifer(tg, ix, y, iz, H, Math.min(13, H * 0.2 + 1), TR, winter); }
     bases.push([s.x, s.z, g.wy(y), s.young ? 2 : 5]);
   }
   // Birken & Buchen am Lichtungsrand (Fotos)
@@ -470,6 +596,149 @@ export function buildWorld(season, sites) {
     branchTree(tg, IX(x), ground(x, z), IZ(z), 4 + Math.floor(BR() * 4), BR, 'beech', season, true);
     bases.push([x, z, g.wy(ground(x, z)), 2]);
   }
+
+
+  // --- Unterholz und Bodenpflanzen nach den Fotos (Nov./Dez. 2026) ---
+  // junge Buchen mit rostbraunem Winterlaub, Fichten-/Tannen-Jungwuchs, Heidelbeere, Rippenfarn,
+  // Adlerfarn (im Winter braun), Brombeere, Weidenröschen mit Samenwolle, dürres Gras, Totholz mit Moos und Pilzen
+  const pathDist = (x, z) => {
+    let best = 99;
+    for (const p of FOOTPATHS) for (let i = 0; i < p.length - 1; i++) {
+      const [ax, az] = p[i], [bx, bz] = p[i + 1], dx = bx - ax, dz = bz - az;
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+    return best;
+  };
+  const vegFree = (x, z, streamMin = 1.2) => {
+    if (!inInner(x, z, 2)) return false;
+    const tr = trackAt(x, z);
+    if (tr && tr.edge < 0.7) return false;
+    const st = streamAt(x, z);
+    if (st && st.d < streamMin) return false;
+    if (x > PAD.x0 - 0.5 && x < PAD.x1 + 0.5 && z > PAD.z0 - 0.3 && z < PAD.z1 + 0.5) return false;   // Plateau vor der Hütte
+    if (Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 4.6 || Math.hypot(x - KLO.c[0], z - KLO.c[1]) < 2.8) return false;
+    if (Math.hypot(x - FIRE[0], z - FIRE[1]) < 3) return false;
+    if (x > LOGS.x0 - 1.5 && x < LOGS.x1 + 1.5 && Math.abs(z - LOGS.z) < 2) return false;
+    return pathDist(x, z) > 0.8;
+  };
+  const occupied = (ix, y, iz) => g.get(ix, y, iz) || tg.get(ix, y, iz);
+  const VR = rng(77);
+  const leaf = (G, x, y, z, c) => { if (!occupied(x, y, z)) G.set(x, y, z, K.LEAF, c); };
+  const veg = { saplings: 0, young: 0, ferns: 0, bracken: 0, bramble: 0, fireweed: 0, bilberry: 0, logs: 0 };
+  for (let i = 0; i < 9000; i++) {
+    const x = lerp(BOUNDS.x0 + 2, BOUNDS.x1 - 2, VR()), z = lerp(BOUNDS.z0 + 2, BOUNDS.z1 - 2, VR());
+    const o = openness(x, z), r = VR();
+    const ix = IX(x), iz = IZ(z), y = ground(x, z);
+    if (occupied(ix, y, iz)) continue;
+    const beech = beechZone(x, z), slope = z < -5 && z > -12;                               // Böschung hinter der Hütte
+    if (r < 0.012 && o < 0.45 && vegFree(x, z)) {                                             // junge Buche
+      sapling(tg, ix, y, iz, 3 + Math.floor(VR() * 6), VR, winter);
+      bases.push([x, z, g.wy(y), 1.5]); veg.saplings++;
+    } else if (r < 0.02 && o < 0.4 && vegFree(x, z)) {                                        // Fichten-/Tannen-Jungwuchs
+      const H = 2 + Math.floor(VR() * 4);
+      (VR() < 0.4 ? silverFir : spruce)(tg, ix, y, iz, H, H * 0.45 + 0.6, VR, winter);
+      bases.push([x, z, g.wy(y), 1]); veg.young++;
+    } else if (r < 0.05 && o < 0.5 && vegFree(x, z, 0.6)) {                                   // Rippenfarn (immergrün)
+      const n = 5 + Math.floor(VR() * 3);
+      leaf(g, ix, y, iz, 0x3c6a2e);
+      for (let f = 0; f < n; f++) {
+        const a = (f / n) * Math.PI * 2 + VR() * 0.5, L = 2 + Math.floor(VR() * 2);
+        for (let k = 1; k <= L; k++) leaf(g, ix + Math.round(Math.cos(a) * k), y + (k > 1 && k < L ? 1 : 0), iz + Math.round(Math.sin(a) * k), vary(0x3f6e2f, 0.12, VR()));
+      }
+      veg.ferns++;
+    } else if (r < 0.085 && o > 0.05 && o < 0.75 && vegFree(x, z)) {                          // Adlerfarn-Gruppe
+      for (let c = 0; c < 4 + VR() * 5; c++) {
+        const jx = ix + Math.round((VR() - 0.5) * 8), jz = iz + Math.round((VR() - 0.5) * 8), jy = T(jx, jz) + 1;
+        if (occupied(jx, jy, jz)) continue;
+        const a = VR() * Math.PI * 2, L = winter ? 2 + Math.floor(VR() * 2) : 3 + Math.floor(VR() * 2), H = winter ? 1 : 2 + Math.floor(VR() * 2);
+        const col = winter ? (VR() < 0.5 ? 0xa0602e : 0x8a5a33) : 0x5c8c34;
+        for (let k = 0; k < H; k++) leaf(g, jx, jy + k, jz, vary(winter ? 0x7a5236 : 0x4f7a2e, 0.1, VR()));
+        for (let k = 1; k <= L; k++) {
+          const px = jx + Math.round(Math.cos(a) * k * 0.8), pz = jz + Math.round(Math.sin(a) * k * 0.8), py = jy + H - (k > L - 1 ? 1 : 0) - (winter ? 1 : 0);
+          leaf(g, px, Math.max(jy, py), pz, vary(col, 0.12, VR()));
+          leaf(g, px + Math.round(-Math.sin(a)), Math.max(jy, py), pz + Math.round(Math.cos(a)), vary(col, 0.14, VR()));
+        }
+      }
+      veg.bracken++;
+    } else if (r < 0.1 && (o > 0.1 && o < 0.7 || slope) && vegFree(x, z, 0.9)) {               // Brombeere
+      const n = 3 + Math.floor(VR() * 3);
+      for (let c = 0; c < n; c++) {
+        const a = VR() * Math.PI * 2, L = 4 + Math.floor(VR() * 4), hm = 2 + VR() * 2;
+        for (let k = 0; k <= L; k++) {
+          const px = ix + Math.round(Math.cos(a) * k * 0.8), pz = iz + Math.round(Math.sin(a) * k * 0.8);
+          const py = T(px, pz) + 1 + Math.round(4 * (k / L) * (1 - k / L) * hm);
+          leaf(g, px, py, pz, vary(0x6a2e3c, 0.12, VR()));
+          if (VR() < 0.45) leaf(g, px, py + 1, pz, winter ? vary(VR() < 0.5 ? 0x4a5a2e : 0x6b3a40, 0.12, VR()) : vary(0x3d6b2c, 0.12, VR()));
+        }
+      }
+      veg.bramble++;
+    } else if (r < 0.115 && o > 0.3 && o < 0.85 && vegFree(x, z)) {                            // Weidenröschen
+      for (let c = 0; c < 3 + VR() * 6; c++) {
+        const jx = ix + Math.round((VR() - 0.5) * 6), jz = iz + Math.round((VR() - 0.5) * 6), jy = T(jx, jz) + 1;
+        if (occupied(jx, jy, jz)) continue;
+        const H = 3 + Math.floor(VR() * 3);
+        for (let k = 0; k < H; k++) leaf(g, jx, jy + k, jz, winter ? vary(0x7a5c44, 0.1, VR()) : vary(0x5b7a3a, 0.1, VR()));
+        if (winter) leaf(g, jx, jy + H, jz, vary(0xebe6dc, 0.04, VR()));
+        else for (let k = 0; k < 2; k++) leaf(g, jx, jy + H + k, jz, vary(0xd0589a, 0.1, VR()));
+      }
+      veg.fireweed++;
+    } else if (r < 0.15 && o < 0.35 && vegFree(x, z, 0.8)) {                                   // Heidelbeer-Teppich
+      const rad = 3 + VR() * 6;
+      for (let dx = -Math.ceil(rad); dx <= rad; dx++) for (let dz = -Math.ceil(rad); dz <= rad; dz++) {
+        if (Math.hypot(dx, dz) > rad * (0.7 + 0.3 * hash3(dx, dz, ix))) continue;
+        const jx = ix + dx, jz = iz + dz, jy = T(jx, jz) + 1;
+        if (hash3(jx, jz, 41) > (winter ? 0.35 : 0.6) || occupied(jx, jy, jz)) continue;
+        const tr = trackAt(g.wx(jx), g.wz(jz));
+        if (tr && tr.edge < 0.5) continue;
+        leaf(g, jx, jy, jz, winter ? vary(0x4c7434, 0.12, hash3(jx, jz, 42)) : hash3(jx, jz, 43) < 0.06 ? 0x2e3b70 : vary(0x5e8f3a, 0.12, hash3(jx, jz, 42)));
+        if (!winter && hash3(jx, jz, 44) < 0.25) leaf(g, jx, jy + 1, jz, vary(0x6a9a40, 0.1, hash3(jx, jz, 45)));
+      }
+      veg.bilberry++;
+    } else if (r < 0.154 && o < 0.4 && beech > 0.45 && vegFree(x, z)) {                        // Totholz mit Moos und Baumpilzen
+      const a = VR() * Math.PI, L = Math.round((2.5 + VR() * 2.5) / S);
+      for (let k = 0; k < L; k++) {
+        const px = x + Math.cos(a) * k * S, pz = z + Math.sin(a) * k * S;
+        if (!vegFree(px, pz, 0.8)) break;
+        const jx = IX(px), jz = IZ(pz), jy = ground(px, pz);
+        for (let dy = 0; dy <= 1; dy++) {
+          g.set(jx, jy + dy, jz, K.WOOD, vary(0x5a4a3a, 0.12, hash3(jx, dy, jz)));
+          g.set(jx + (Math.abs(Math.sin(a)) > 0.7 ? 1 : 0), jy + dy, jz + (Math.abs(Math.sin(a)) > 0.7 ? 0 : 1), K.WOOD, vary(0x4e4034, 0.12, hash3(jx, dy, jz + 1)));
+        }
+        if (hash3(jx, jz, 51) < 0.6) g.set(jx, jy + 2, jz, K.LEAF, vary(0x5f8a32, 0.14, hash3(jx, jz, 52)));
+        if (hash3(jx, jz, 53) < 0.12) g.set(jx - 1, jy + 1, jz - 1, K.SOLID, vary(0xd8c8a8, 0.08, hash3(jx, jz, 54)));
+      }
+      veg.logs++;
+    } else if (winter && r < 0.2 && o > 0.15 && o < 0.8 && vegFree(x, z)) {                    // dürres Gras ragt aus dem Schnee
+      for (let c = 0; c < 6; c++) {
+        const jx = ix + Math.round((VR() - 0.5) * 4), jz = iz + Math.round((VR() - 0.5) * 4), jy = T(jx, jz) + 1;
+        const h = 1 + (VR() < 0.4 ? 1 : 0);
+        for (let k = 0; k < h; k++) leaf(g, jx, jy + k, jz, vary(0xb99d5c, 0.12, VR()));
+      }
+    }
+  }
+
+  // --- Wasserflächen: Bach mit veränderlichem Pegel, Pfützen auf dem Erdweg (src/water.js) ---
+  // je Feld: x, z, Bezugshöhe, Fließrichtung x/z, Art (0 Bachbett, 1 Ufer, 2 Pfütze), Zufallswert
+  const water = [];
+  for (let iz = 0; iz < nz; iz++)
+    for (let ix = 0; ix < nx; ix++) {
+      const x = g.wx(ix) + S / 2, z = g.wz(iz) + S / 2;
+      const st = streamAt(x, z), tr = trackAt(x, z);
+      if (st && !st.line.culvert && !(tr && tr.edge < 0.8)) {
+        const w = st.line.small ? 0.35 : 0.7;
+        if (st.d < w + 0.9) {
+          const tb = clamp(Math.ceil((terrainH(st.px, st.pz) - g.oy) / S) - 1, 1, g.ny - 40);
+          water.push(g.wx(ix), g.wz(iz), g.wy(tb + 2), st.sx, st.sz, st.d < w ? 0 : 1, hash3(ix >> 1, iz >> 1, 6));
+          continue;
+        }
+      }
+      if (tr && tr.edge < -0.15) {
+        const rut = tr.line.grade !== 'path' && Math.abs(tr.d - 0.85) < 0.3;
+        const need = fbm2(x * 0.55, z * 0.55, 2, 13) - (rut ? 0.1 : 0);
+        if (need < 0.38) water.push(g.wx(ix), g.wz(iz), g.wy(T(ix, iz) + 1) + 0.025, 0, 0, 2, need / 0.38);
+      }
+    }
 
   // --- Gräser, Blumen, Lupinen (Sommer) ---
   const GR = rng(55);
@@ -500,6 +769,7 @@ export function buildWorld(season, sites) {
       snowPass(G, {
         prob: { [K.LEAF]: 0.5, [K.WOOD]: 0.9, [K.ROOF]: 0.95, [K.SOLID]: 0.75, [K.TWIG]: 0.03, [K.ICE]: 0.3 },
         mask: (x, y, z) => {
+          if (Math.hypot(G.wx(x) - FIRE[0], G.wz(z) - FIRE[1]) < 2.1) return false;      // am Feuer taut der Schnee
           if (G.get(x, y, z) !== K.WOOD) return true;
           let n = 0;
           if (G.get(x + 1, y, z)) n++; if (G.get(x - 1, y, z)) n++; if (G.get(x, y, z + 1)) n++; if (G.get(x, y, z - 1)) n++;
@@ -525,7 +795,7 @@ export function buildWorld(season, sites) {
   }
 
   return {
-    grid: g, trees: tg, bases, near,
+    grid: g, trees: tg, bases, near, water: new Float32Array(water), bedMask, veg,
     firePit: [FIRE[0], g.wy(T(IX(FIRE[0]), IZ(FIRE[1])) + 1) + 0.05, FIRE[1]],
     groundAt: (x, z) => g.wy(T(IX(x), IZ(z)) + 1),
   };
@@ -626,11 +896,20 @@ export function buildHorizon(season) {
 export function treeVariant(i, voxel, season) {
   const winter = season === 'winter';
   const R = rng(1000 + i * 31 + (voxel < 1 ? 0 : 500));
+  const kind = i < 6 ? 'spruce' : i < 8 ? 'fir' : i < 10 ? 'beech' : 'birch';
+  if (kind === 'beech' || kind === 'birch') {
+    const Hm = kind === 'birch' ? 13 + R() * 5 : 17 + R() * 7;
+    const Hv = Math.max(6, Math.round(Hm / voxel)), n = Math.ceil(Hv * 1.3) + 6, ny = Math.ceil(Hv * 1.45) + 6;
+    const g = new VoxelGrid({ nx: n, ny, nz: n, size: voxel, ox: -n * voxel / 2, oy: 0, oz: -n * voxel / 2 });
+    branchTree(g, Math.floor(n / 2), 0, Math.floor(n / 2), Hv, R, kind, season);
+    if (winter) snowPass(g, { prob: { [K.TWIG]: 0.04, [K.WOOD]: 0.3 }, seed: i });
+    return { grid: g, height: Hm };
+  }
   const Hm = 15 + R() * 9;
   const Hv = Math.round(Hm / voxel), Rv = Math.max(2, Math.round((Hm * 0.2 + 0.4) / voxel));
   const n = Rv * 2 + 5, ny = Hv + 6;
   const g = new VoxelGrid({ nx: n, ny, nz: n, size: voxel, ox: -n * voxel / 2, oy: 0, oz: -n * voxel / 2 });
-  spruce(g, Math.floor(n / 2), 0, Math.floor(n / 2), Hv, Rv, R, winter);
+  (kind === 'fir' ? silverFir : spruce)(g, Math.floor(n / 2), 0, Math.floor(n / 2), Hv, Rv, R, winter);
   if (winter) snowPass(g, { prob: { [K.LEAF]: voxel < 1 ? 0.5 : 0.55, [K.WOOD]: 0 }, seed: i });
   return { grid: g, height: Hm };
 }

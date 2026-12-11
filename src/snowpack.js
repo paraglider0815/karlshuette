@@ -17,7 +17,7 @@ export class SnowPack {
       uSD: { value: null }, uSB: { value: null }, uSG: { value: new THREE.Vector2() }, uSO: { value: new THREE.Vector2() },
       uSC: { value: CELL }, uSS: { value: STEP }, uCut: { value: 0 },
     };
-    this.meanCm = 0; this.maxCm = 0;
+    this.meanCm = 0; this.maxCm = 0; this.roofCm = 0; this.meltRate = 0;
     this.walker = null; this.nextWalkH = 0.5;
   }
 
@@ -26,7 +26,7 @@ export class SnowPack {
    * world: Gitter der Detailwelt (gleiches Raster), trees: Gitter der nahen Bäume,
    * solids: [{ grid, roof }] weitere Gitter (Hütte, Dach, Nebengebäude), paths: Trampelpfade
    */
-  build({ world, trees, solids, paths }) {
+  build({ world, trees, solids, paths, noSnow = null }) {
     const W = world.nx, H = world.nz, N = W * H;
     Object.assign(this, { W, H, N, x0: world.ox, z0: world.oz, paths });
     const base = new Float32Array(N).fill(-1e4), flag = new Uint8Array(N), surf = new Float32Array(N);
@@ -39,7 +39,7 @@ export class SnowPack {
           if (!k) continue;
           const i = ix + W * iz;
           base[i] = world.oy + (y + 1) * world.size;
-          flag[i] = k === K.WATER ? 0 : 1;
+          flag[i] = k === K.WATER || (noSnow && noSnow[i]) ? 0 : 1;
           break;
         }
       }
@@ -185,12 +185,26 @@ export class SnowPack {
       }
   }
 
+  /** Wärmequelle (Lagerfeuer): Felder im Umkreis r mit Gewicht (1 - d/r)^1,2 */
+  setHeatSource(x, z, r) {
+    const idx = [], w = [];
+    const c0 = Math.floor((x - r - this.x0) / CELL), c1 = Math.ceil((x + r - this.x0) / CELL);
+    const r0 = Math.floor((z - r - this.z0) / CELL), r1 = Math.ceil((z + r - this.z0) / CELL);
+    for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) {
+      if (cx < 0 || cz < 0 || cx >= this.W || cz >= this.H) continue;
+      const d = Math.hypot(this.x0 + (cx + 0.5) * CELL - x, this.z0 + (cz + 0.5) * CELL - z);
+      if (d < r) { idx.push(cx + this.W * cz); w.push((1 - d / r) ** 1.2); }
+    }
+    this.heatIdx = Int32Array.from(idx); this.heatW = Float32Array.from(w);
+    this.heat = 0;
+  }
+
   /** Fußabdruck: Schnee an der Stelle festtreten */
-  stamp(x, z) {
+  stamp(x, z, keep = 0.22) {
     const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);
     if (cx < 0 || cz < 0 || cx >= this.W || cz >= this.H) return;
     const i = cx + this.W * cz;
-    if (this.flag[i] === 1) this.depth[i] *= 0.22;
+    if (this.flag[i] === 1) { this.depth[i] *= keep; this.texD.needsUpdate = true; }
   }
 
   /**
@@ -207,28 +221,39 @@ export class SnowPack {
     this._dh = (this._dh || 0) + dh; this._acc = (this._acc || 0) + dt;
     if (this._acc >= 0.2 && this._dh > 0) {
       const D = this._dh; this._dh = 0; this._acc = 0;
-      const snowfall = winter ? c.precip : 0;
+      const snowfall = winter ? c.precip * (1 - wx.rainFrac) : 0;
       const rate = snowfall * 0.045 * D / this.facMean;                             // bis ca. 4,5 cm/h (Wehen verteilen nur um)
       const edge = this.edge;
       const sun = smoothstep(-2, 25, sunAlt) * (1 - 0.8 * c.cloud);
-      const melt = snowfall > 0.1 ? 0 : (winter ? 0.001 + sun * 0.01 : 0.08) * D;    // m pro Stunde
+      // Tauen: über 0 °C (Grad-Stunden), Sonne auch bei leichtem Frost, Regen auf Schnee
+      const T = wx.temp ?? -3;
+      const melt = (snowfall > 0.1 ? 0 : (T > 0 ? T * 0.0035 : 0) + (T > -4 ? sun * 0.004 : 0) + c.precip * wx.rainFrac * 0.008) * D;
+      let melted = 0, nm = 0;
       const erode = winter && wx.speed > 7 ? 0.012 * (wx.speed - 7) / 8 * D : 0;
       let moved = 0, wsum = 0;
       for (let i = 0; i < N; i++) {
         const fl = flag[i];
         if (!fl) continue;
         let d = depth[i] + rate * fac[i] * edge[i] - melt;
+        if (fl === 1) { nm++; if (melt > 0) melted += Math.min(melt, depth[i]); }
         const sh = shel[i];
         if (erode && sh < -0.05 && d > 0) { let e = erode * -sh * 3; if (e > d) e = d; d -= e; moved += e; }
         else if (erode && sh > 0.05) wsum += sh;
         const cap = (fl === 2 ? 0.35 : 1.6) * edge[i];                               // Dach: rutscht ab ~35 cm ab
         depth[i] = d < 0 ? 0 : d > cap ? cap : d;
       }
+      // Lagerfeuer: Schnee schmilzt in der Nähe (bis ca. 1 m/h direkt am Ring, in 2 m noch einige cm/h), auch Neuschnee bleibt nicht liegen
+      if (this.heat > 0.01 && this.heatIdx) {
+        const hk = this.heat * 1.5 * D;
+        for (let k = 0; k < this.heatIdx.length; k++) { const i = this.heatIdx[k]; const d = depth[i] - hk * this.heatW[k]; depth[i] = d > 0 ? d : 0; }
+      }
       if (moved > 0 && wsum > 0) {
         const k = moved / wsum;
         for (let i = 0; i < N; i++) if (flag[i] === 1 && shel[i] > 0.05) { const d = depth[i] + shel[i] * k; depth[i] = d > 1.6 ? 1.6 : d; }
       }
       this.texD.needsUpdate = true;
+      // Schmelzwasser (m Schneehöhe je Szenenstunde, Mittel über die Bodenflächen) für Bach und Pfützen
+      this.meltRate = nm ? melted / nm / D : 0;
       // Fußspuren: tagsüber/abends gehen ab und zu Leute zur Feuerstelle, zum Klo, zum Schopf oder zum Bach
       this.nextWalkH -= D;
       if (!this.walker && this.nextWalkH <= 0 && winter && hours > 7 && hours < 23 && this.paths?.length) {
@@ -253,13 +278,15 @@ export class SnowPack {
     // Statistik (offene Bodenflächen) und Textur
     this._statT = (this._statT || 0) - dt;
     if (this._statT <= 0) {
-      let sum = 0, cnt = 0, mx = 0, fs = 0, fc = 0;
+      let sum = 0, cnt = 0, mx = 0, fs = 0, fc = 0, rs = 0, rc = 0;
       for (let i = 0; i < N; i += 7) {
         if (flag[i] === 1) { sum += depth[i]; cnt++; if (depth[i] > mx) mx = depth[i]; }
+        else if (flag[i] === 2) { rs += depth[i]; rc++; }
         if (flag[i]) { fs += fac[i]; fc++; }
       }
       this.facMean = fc ? Math.max(0.3, fs / fc) : 1;
       this.meanCm = cnt ? (sum / cnt) * 100 : 0; this.maxCm = mx * 100; this._statT = 0.5;
+      this.roofCm = rc ? (rs / rc) * 100 : 0;
     }
   }
 

@@ -14,7 +14,11 @@ export class Smoke {
     this.acc = 0; this.R = rng(5);
     scene.add(this.mesh);
   }
-  update(dt, rate, wind) {
+  /** opts (optional, für das Lagerfeuer): rise (Steiggeschwindigkeit), grow (Aufquellen), drift (Windverwehung),
+   *  color (THREE.Color je neuem Partikel), opacity */
+  update(dt, rate, wind, opts = null) {
+    const o = opts || {};
+    if (o.opacity !== undefined) this.mesh.material.opacity += (o.opacity - this.mesh.material.opacity) * Math.min(1, dt * 2);
     this.acc += dt * rate;
     while (this.acc > 1) {
       this.acc -= 1;
@@ -23,7 +27,8 @@ export class Smoke {
       Object.assign(q, {
         alive: true, age: 0, life: 6 + this.R() * 4,
         x: this.origin.x + (this.R() - 0.5) * 0.15, y: this.origin.y, z: this.origin.z + (this.R() - 0.5) * 0.15,
-        vy: 0.55 + this.R() * 0.3, s0: 0.12 + this.R() * 0.08, rot: this.R() * 3,
+        vy: (0.55 + this.R() * 0.3) * (o.rise ?? 1), s0: (0.12 + this.R() * 0.08) * (o.size ?? 1), rot: this.R() * 3,
+        grow: o.grow ?? 0.9, drift: o.drift ?? 1, col: o.color ? (q.col || new THREE.Color()).copy(o.color) : null,
       });
     }
     let n = 0;
@@ -33,16 +38,18 @@ export class Smoke {
       if (q.age > q.life) { q.alive = false; continue; }
       const t = q.age / q.life;
       q.y += q.vy * dt * (1 - t * 0.6);
-      q.x += wind.x * dt * (0.3 + t); q.z += wind.z * dt * (0.3 + t);
-      const s = q.s0 + t * 0.9 * (t < 0.8 ? 1 : (1 - t) * 5);
+      q.x += wind.x * dt * (0.3 + t) * q.drift; q.z += wind.z * dt * (0.3 + t) * q.drift;
+      const s = q.s0 + t * q.grow * (t < 0.8 ? 1 : (1 - t) * 5);
       dummy.position.set(q.x, q.y, q.z);
       dummy.rotation.set(0, q.rot + t, 0);
       dummy.scale.setScalar(Math.max(0.01, s));
       dummy.updateMatrix();
+      if (q.col) this.mesh.setColorAt(n, q.col);
       this.mesh.setMatrixAt(n++, dummy.matrix);
     }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 }
 
@@ -59,25 +66,50 @@ export class Fire {
     this.R = rng(9); this.acc = 0; this.level = 0;
     this.smoke = new Smoke(scene, [this.origin.x, this.origin.y + 0.9, this.origin.z], 40);
     this.smoke.mesh.material = this.smoke.mesh.material.clone();
-    this.smoke.mesh.material.color.setHex(0x9a9a9a);
+    this.smoke.mesh.material.color.setHex(0xffffff);
+    this.smoke.mesh.setColorAt(0, new THREE.Color(0x9a9a9a));
+    this.smokeCol = new THREE.Color();
     scene.add(this.mesh);
     this.c = new THREE.Color();
+    // Glutbett: glimmende Stücke in der Asche
+    const NE = 34;
+    this.embers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), NE);
+    this.embers.frustumCulled = false;
+    this.emb = Array.from({ length: NE }, (_, i) => {
+      const a = this.R() * Math.PI * 2, r = Math.sqrt(this.R()) * 0.5, sz = 0.08 + this.R() * 0.08;
+      dummy.position.set(this.origin.x + Math.cos(a) * r, this.origin.y + 0.2 + sz * 0.35 + this.R() * 0.04, this.origin.z + Math.sin(a) * r);   // auf den Scheiten/der Asche
+      dummy.rotation.set(0, this.R() * Math.PI, 0); dummy.scale.set(sz * 1.6, sz, sz); dummy.updateMatrix();
+      this.embers.setMatrixAt(i, dummy.matrix);
+      this.embers.setColorAt(i, new THREE.Color(0, 0, 0));
+      return { ph: this.R() * 10, sp: 0.6 + this.R() * 1.4, r };
+    });
+    scene.add(this.embers);
+    this.flame = 0; this.ember = 0;
   }
-  update(dt, on, elapsed, wind) {
-    this.level += ((on ? 1 : 0) - this.level) * Math.min(1, dt * 0.8);
-    const lv = this.level;
-    this.acc += dt * 70 * lv;
+  /** life: { flame 0..1 (Flammengröße), ember 0..1 (Glut), smoke (Zusatzrauch, z. B. beim Anzünden) } */
+  update(dt, life, elapsed, wind) {
+    if (typeof life === 'boolean') life = { flame: life ? 1 : 0, ember: life ? 0.6 : 0, smoke: 0 };
+    this.flame += (life.flame - this.flame) * Math.min(1, dt * 0.8);
+    this.ember += (life.ember - this.ember) * Math.min(1, dt * 0.5);
+    const lv = this.flame, em = this.ember;
+    // Nachlegen: ab und zu flackert das volle Feuer kurz auf
+    if (lv > 0.8 && this.R() < dt * 0.04) this.flare = 1;
+    this.flare = (this.flare || 0) * Math.exp(-dt * 0.5);
+    const big = lv * (1 + 0.35 * this.flare);
+    this.level = Math.min(1.2, big + em * 0.12);
+    this.acc += dt * 70 * Math.min(1.3, big * 1.1);
     while (this.acc > 1) {
       this.acc -= 1;
       const q = this.p.find((o) => !o.alive);
       if (!q) break;
-      const spark = this.R() < 0.12;
-      const a = this.R() * Math.PI * 2, r = this.R() * 0.32;
+      const spark = this.R() < 0.06 + 0.1 * big;                 // kleines Feuer: kaum Funken
+      const k = 0.4 + 0.65 * Math.min(1.3, big);                 // Größe/Höhe der Flammen
+      const a = this.R() * Math.PI * 2, r = this.R() * 0.32 * (0.35 + 0.65 * Math.min(1, big));
       Object.assign(q, {
-        alive: true, age: 0, spark, life: spark ? 1.4 + this.R() : 0.5 + this.R() * 0.6,
-        x: this.origin.x + Math.cos(a) * r, y: this.origin.y, z: this.origin.z + Math.sin(a) * r,
-        vx: (this.R() - 0.5) * (spark ? 0.8 : 0.15), vy: spark ? 1.6 + this.R() * 1.5 : 0.9 + this.R() * 0.8, vz: (this.R() - 0.5) * (spark ? 0.8 : 0.15),
-        s: spark ? 0.035 : 0.1 + this.R() * 0.12,
+        alive: true, age: 0, spark, life: spark ? 1.4 + this.R() : (0.5 + this.R() * 0.6) * (0.6 + 0.4 * k),
+        x: this.origin.x + Math.cos(a) * r, y: this.origin.y + 0.18, z: this.origin.z + Math.sin(a) * r,
+        vx: (this.R() - 0.5) * (spark ? 0.8 : 0.15), vy: spark ? 1.6 + this.R() * 1.5 : (0.9 + this.R() * 0.8) * k, vz: (this.R() - 0.5) * (spark ? 0.8 : 0.15),
+        s: spark ? 0.035 : (0.1 + this.R() * 0.12) * k,
       });
     }
     let n = 0;
@@ -103,9 +135,29 @@ export class Fire {
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    // Glut: pulsierendes Rot-Orange, heller unter den Flammen
+    const glow = Math.max(em, lv * 0.7);
+    this.embers.visible = glow > 0.01;
+    this.emb.forEach((e, i) => {
+      const p = 0.55 + 0.45 * Math.sin(elapsed * e.sp + e.ph) * Math.sin(elapsed * e.sp * 0.37 + e.ph * 2);
+      const g = glow * p * (1 - e.r * (1 - em) * 1.2);                           // verlöschende Glut zuerst am Rand
+      this.c.setRGB(Math.max(0.05, g * 2.4), Math.max(0.02, g * g * 0.55), g * g * 0.06);
+      this.embers.setColorAt(i, this.c);
+    });
+    if (this.embers.instanceColor) this.embers.instanceColor.needsUpdate = true;
     const flick = 0.75 + 0.15 * Math.sin(elapsed * 13) + 0.1 * Math.sin(elapsed * 31 + 1.3);
-    this.light.intensity = 16 * lv * flick;
-    this.smoke.update(dt, 4 * lv, wind);
+    this.light.intensity = 16 * big * flick + 2.6 * em * (0.85 + 0.15 * Math.sin(elapsed * 1.7));
+    this.light.color.setRGB(1, 0.48 - 0.2 * (1 - Math.min(1, lv * 2)) * em, 0.16);     // Glut tiefer rot
+    // Rauch passend zum Feuer: beim Anzünden dicker, heller Qualm, der schwer und tief abzieht;
+    // lodernd wenig, dünner, bläulicher Rauch, der schnell und hoch steigt; Glut: dünne, langsame Fäden
+    const heavy = Math.min(1, (life.smoke || 0) / 5);
+    const hot = Math.min(1, big);
+    const g = 0.5 + 0.3 * heavy - 0.08 * hot + 0.08 * em * (1 - hot);
+    this.smokeCol.setRGB(g, g, g + 0.05 * hot);
+    this.smoke.update(dt, 2.2 * lv + (life.smoke || 0) + em * 0.9, wind, {
+      rise: 0.35 + 1.1 * hot - 0.1 * heavy, grow: 0.35 + 0.55 * hot + 1.0 * heavy, drift: 1 + 0.8 * heavy - 0.4 * hot,
+      size: 0.6 + 0.5 * heavy + 0.3 * hot, color: this.smokeCol, opacity: 0.28 + 0.24 * heavy + 0.08 * hot,
+    });
   }
 }
 

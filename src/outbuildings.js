@@ -1,7 +1,7 @@
 // Holzschopf und Klohäuschen im Feinraster (12,5 cm) mit Innenraum, nach Fotos 2024–2026.
 // Jedes Gebäude liefert { grid, roof }: das Dach liegt in einem eigenen Gitter und wird
 // in der Innenansicht (Knopf „Innenraum“) zusammen mit dem Hüttendach ausgeblendet.
-import { VoxelGrid, K, hash3, vary, shade, snowPass } from 'voxel';
+import { VoxelGrid, K, hash3, vary, shade, snowPass, noise2 } from 'voxel';
 
 const V = 0.125;
 
@@ -187,7 +187,10 @@ export function buildKlo(season, c, groundAt) {
   // Pultdach mit Überstand und Sparrenköpfen
   for (let i = -O + 1; i < W + O - 1; i++) for (let k = -O + 1; k < D + O; k++) {
     const kk = Math.max(0, Math.min(D - 1, k));
-    R(i, top(kk) + 1, k, K.ROOF, vary(0x8a8580, 0.05, hash3(i >> 1, k, 3)));
+    // Dachpappe mit dicken Moospolstern (Foto Klohäuschen)
+    const mz = noise2(i * 0.35, k * 0.35, 8) + (k < 2 || k > D - 3 ? 0.12 : 0);
+    R(i, top(kk) + 1, k, K.ROOF, mz > 0.5 ? vary(mz > 0.62 ? 0x6b8a36 : 0x7f8a5a, 0.1, hash3(i, k, 4)) : vary(0x8a8580, 0.05, hash3(i >> 1, k, 3)));
+    if (mz > 0.66 && !winter) R(i, top(kk) + 2, k, K.LEAF, vary(0x6f9a3a, 0.1, hash3(i, k, 5)));
     if (i % 4 === 0 && (k < 0 || k >= D)) R(i, top(kk), k, K.WOOD, 0x6a5a48);
   }
 

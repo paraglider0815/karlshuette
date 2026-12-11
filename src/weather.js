@@ -6,21 +6,23 @@ import * as THREE from 'three';
 import { realDirToScene } from 'geo';
 import { clamp, lerp, smoothstep } from 'voxel';
 
-// cloud: Bewölkung, precip: Niederschlag, fog: Nebel, wind: 0..1, dark: Verdunkelung, bolt: Gewitter
+// cloud: Bewölkung, precip: Niederschlag, fog: Nebel, wind: 0..1, dark: Verdunkelung, bolt: Gewitter,
+// warm: Temperaturabweichung der Wetterlage (°C)
 export const PRESETS = {
-  klar:     { cloud: 0.08, precip: 0, fog: 0, wind: 0.12, dark: 0, bolt: 0 },
-  wolkig:   { cloud: 0.6, precip: 0, fog: 0.08, wind: 0.32, dark: 0.15, bolt: 0 },
-  nieder:   { cloud: 0.88, precip: 0.65, fog: 0.25, wind: 0.3, dark: 0.32, bolt: 0 },
-  nebel:    { cloud: 0.75, precip: 0, fog: 1, wind: 0.04, dark: 0.22, bolt: 0 },
-  sturm:    { cloud: 0.97, precip: 1, fog: 0.35, wind: 1, dark: 0.5, bolt: 0 },
-  gewitter: { cloud: 1, precip: 0.95, fog: 0.15, wind: 0.65, dark: 0.68, bolt: 1 },
+  klar:     { cloud: 0.08, precip: 0, fog: 0, wind: 0.12, dark: 0, bolt: 0, warm: -1.5 },
+  wolkig:   { cloud: 0.6, precip: 0, fog: 0.08, wind: 0.32, dark: 0.15, bolt: 0, warm: 0 },
+  nieder:   { cloud: 0.88, precip: 0.65, fog: 0.25, wind: 0.3, dark: 0.32, bolt: 0, warm: 0.5 },
+  nebel:    { cloud: 0.75, precip: 0, fog: 1, wind: 0.04, dark: 0.22, bolt: 0, warm: 0 },
+  sturm:    { cloud: 0.97, precip: 1, fog: 0.35, wind: 1, dark: 0.5, bolt: 0, warm: 1 },
+  gewitter: { cloud: 1, precip: 0.95, fog: 0.15, wind: 0.65, dark: 0.68, bolt: 1, warm: 0 },
+  tau:      { cloud: 0.9, precip: 0.5, fog: 0.35, wind: 0.38, dark: 0.3, bolt: 0, warm: 7.5 },   // Tauwetter: milder Regen auf Schnee
 };
 export const LABEL = {
-  klar: 'klar', wolkig: 'bewölkt', nebel: 'Nebel', sturm: 'Sturm', gewitter: 'Gewitter',
+  klar: 'klar', wolkig: 'bewölkt', nebel: 'Nebel', sturm: 'Sturm', gewitter: 'Gewitter', tau: 'Tauwetter',
   nieder: (s) => (s === 'winter' ? 'Schneefall' : 'Regen'),
 };
 const AUTO = {
-  winter: { klar: 3, wolkig: 3, nieder: 4, nebel: 2, sturm: 1.2 },
+  winter: { klar: 3, wolkig: 3, nieder: 4, nebel: 2, sturm: 1.2, tau: 1.1 },
   summer: { klar: 5, wolkig: 3, nieder: 2, nebel: 1, gewitter: 1.3, sturm: 0.4 },
 };
 
@@ -110,6 +112,9 @@ export class Weather {
     this.dirWander = 0;
     this.snow = 0;                         // dynamische Schneedecke 0..1
     this.wet = 0;                          // Nässe 0..1
+    this.temp = -3;                        // Lufttemperatur °C
+    this.rainFrac = 0;                     // Anteil Regen am Niederschlag (Rest Schnee)
+    this._season = null;
     this.drift = new THREE.Vector2();
     this.flash = 0; this._flashes = []; this.onThunder = null;
     this.t = 0;
@@ -137,6 +142,7 @@ export class Weather {
       if (this.next <= 0) { this.target = this._pick(season); this.next = 3 + Math.random() * 7; }   // alle 3–10 Szenenstunden
     }
     if (winter && this.target === 'gewitter') this.target = 'sturm';
+    if (!winter && this.target === 'tau') this.target = 'nieder';
     // weiche Übergänge (ca. 20 s), Wind etwas schneller
     const P = PRESETS[this.target], c = this.cur;
     for (const k in P) c[k] += (P[k] - c[k]) * Math.min(1, dt * (k === 'wind' ? 0.12 : 0.06));
@@ -153,12 +159,18 @@ export class Weather {
     this.wind.set(Math.cos(a) * this.speed, 0, Math.sin(a) * this.speed);
     this.drift.x += this.wind.x * dt * 0.02 * c.precip; this.drift.y += this.wind.z * dt * 0.02 * c.precip;
 
-    // Schneedecke: wächst bei Schneefall (in ~1,5 min von 0 auf 1), taut bei Sonne/milder Luft
     const sun = smoothstep(-2, 25, sunAlt) * (1 - 0.8 * c.cloud);
+    // Temperatur: Jahreszeit + Sonne (klare Nächte kälter) + Wetterlage, folgt träge (ca. 1 Szenenstunde)
+    const clear = 1 - c.cloud;
+    const tGoal = (winter ? -3.5 : 11) + (winter ? 5.5 : 10) * sun - (winter ? 3 : 4) * clear * (1 - smoothstep(-6, 6, sunAlt)) + c.warm;
+    if (this._season !== season) { this._season = season; this.temp = tGoal; }
+    this.temp += (tGoal - this.temp) * Math.min(1, dh * 0.9);
+    // Niederschlag fällt über ca. +1 °C als Regen
+    this.rainFrac = smoothstep(0.2, 2.2, this.temp);
     // this.snow (Schnee auf Ästen/Fernbereich im Shader) setzt die Schneedecke (snowpack.js)
-    // Nässe: Regen macht nass, Sonne/Wind trocknen
-    const rain = winter ? 0 : c.precip;
-    this.wet = clamp(this.wet + dh * (rain * 0.4 - (rain < 0.1 ? 0.03 + sun * 0.06 + c.wind * 0.03 : 0)), 0, 1);
+    // Nässe: Regen macht nass, Tauwetter auch, Sonne/Wind/Frost trocknen
+    const rain = c.precip * this.rainFrac + (winter ? 0.25 * smoothstep(0.5, 4, this.temp) : 0);
+    this.wet = clamp(this.wet + dh * (rain * 0.4 - (rain < 0.1 ? 0.03 + sun * 0.06 + c.wind * 0.03 + (this.temp < -1 ? 0.05 : 0) : 0)), 0, 1);
 
     // Blitze: Folge kurzer Lichtblitze, Donner mit Verzögerung (Entfernung)
     if (!winter && c.bolt > 0.6 && Math.random() < dt * 0.07 * c.bolt) {
