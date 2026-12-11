@@ -192,13 +192,24 @@ function trunkDetails(g, cx, by, cz, trunkW, crownBase, R) {
   }
 }
 
+/** Kronenansatz: Altbäume im Bestand unten kahl (Krone ab 35–60 % der Höhe), selten bis zum Boden beastet
+ *  (freistehend/Waldrand, ca. 12 %); Jungbäume bis 8 m bis unten benadelt */
+function crownStart(g, Hv, R, extra) {
+  const Hm = Hv * g.size, r = R(), low = R() < 0.12;
+  let f;
+  if (Hm < 8) f = 0.06 + r * 0.1;
+  else if (low) f = 0.08 + r * 0.1;
+  else f = 0.35 + r * 0.25 + extra;
+  return Math.max(1, Math.floor(Hv * f));
+}
+
 export function spruce(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
   const trunkW = Rv > 9 ? 1 : 0;
   for (let y = 0; y < Hv * 0.93; y++)
     for (let dx = -trunkW; dx <= trunkW; dx++)
       for (let dz = -trunkW; dz <= trunkW; dz++)
         g.set(cx + dx, by + y, cz + dz, K.WOOD, vary(0x4a3a2f, 0.1, hash3(cx + dx, y, cz + dz)));
-  const crownBase = Math.max(1, Math.floor(Hv * (0.1 + R() * 0.14)));
+  const crownBase = crownStart(g, Hv, R, 0);
   if (Hv * g.size > 6) trunkDetails(g, cx, by, cz, trunkW, crownBase, R);
   const period = Math.max(2, Math.round(Hv / 13));
   const sect = [];
@@ -240,7 +251,7 @@ export function silverFir(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
     for (let dx = -trunkW; dx <= trunkW; dx++)
       for (let dz = -trunkW; dz <= trunkW; dz++)
         g.set(cx + dx, by + y, cz + dz, K.WOOD, vary(0x8a877f, 0.08, hash3(cx + dx, y, cz + dz)));
-  const crownBase = Math.max(1, Math.floor(Hv * (0.16 + R() * 0.12)));
+  const crownBase = crownStart(g, Hv, R, 0.04);
   if (Hv * g.size > 6) trunkDetails(g, cx, by, cz, trunkW, crownBase, R);
   const period = Math.max(2, Math.round(Hv / 10));
   const tint = R();
@@ -339,7 +350,7 @@ function branchTree(g, cx, by, cz, Hv, R, type, season, bush = false) {
 }
 
 // Bodenfarbe der obersten Schicht
-function groundColor(winter, x, z, ix, iz, t, s, bed, voxel) {
+function groundColor(winter, x, z, ix, iz, t, s, bed, voxel, cover = 0) {
   const r = hash3(ix, iz, 1);
   if (bed) return vary(hash3(ix >> 1, iz >> 1, 2) < 0.5 ? 0x7d4a3b : 0x6e6258, 0.12, r);
   if (t && t.edge < 0) {
@@ -364,9 +375,13 @@ function groundColor(winter, x, z, ix, iz, t, s, bed, voxel) {
   if (beech > 0) floor = mixc(floor, vary(hash3(ix, iz, 5) < 0.5 ? 0x8a4a2a : 0x9c5a32, 0.1, r), beech * 0.9);
   if (winter) {
     const snow = shade(vary(0xedf2f8, 0.025, r), 0.97 + 0.04 * noise2(x * 0.5, z * 0.5, 3));
-    if (forest < 0.75 || voxel > 0.5) return snow;
-    const bare = smoothstep(0.56, 0.7, noise2(x * 0.4, z * 0.4, 14)) * smoothstep(0.75, 0.95, forest);   // unter dichten Kronen kaum Schnee
-    return bare > 0 ? mixc(snow, shade(floor, 0.85), bare * 0.9) : snow;
+    if (voxel > 0.5) return snow;
+    let bare = forest < 0.75 ? 0 : smoothstep(0.56, 0.7, noise2(x * 0.4, z * 0.4, 14)) * smoothstep(0.75, 0.95, forest);   // unter dichten Kronen kaum Schnee
+    // unter einzelnen Bäumen fängt die Krone den Schnee ab: Moos, Nadelstreu, dürres Gras schauen heraus
+    if (cover > 0.1) bare = Math.max(bare, smoothstep(0.1, 0.5, cover) * (0.6 + 0.4 * noise2(x * 1.4, z * 1.4, 15)));
+    if (bare <= 0) return snow;
+    const under = forest > 0.5 ? floor : mixc(vary(0x8c8a55, 0.1, r), vary(0x5f7f34, 0.12, r), noise2(x * 0.9, z * 0.9, 16));
+    return mixc(snow, shade(under, 0.85), Math.min(0.95, bare));
   }
   let c = vary(mixc(0x6a9a3e, 0x93a94e, noise2(x * 0.35, z * 0.35, 9)), 0.1, r);
   if (forest > 0.5) c = floor;
@@ -384,6 +399,29 @@ export function buildWorld(season, sites) {
   const bases = [];
   const top = new Int16Array(nx * nz);
   const bedMask = new Uint8Array(nx * nz);
+
+  // Kronendach einzelner Bäume (Schneeabfang): 1 am Stamm, nach außen 0; Nadelbäume fangen mehr ab als kahle Laubbäume
+  const covBins = new Map();
+  for (const s of sites) {
+    if (!inInner(s.x, s.z, -4)) continue;
+    const k = Math.floor(s.x / 6) * 4096 + Math.floor(s.z / 6);
+    (covBins.get(k) || covBins.set(k, []).get(k)).push(s);
+  }
+  const coverAt = (x, z) => {
+    let c = 0;
+    const bx = Math.floor(x / 6), bz = Math.floor(z / 6);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const L = covBins.get((bx + a) * 4096 + bz + b);
+      if (L) for (const s of L) {
+        const conifer = s.sp === 'spruce' || s.sp === 'fir' || !s.sp;
+        const r = s.young ? 1.6 : conifer ? 2.5 + s.s * 1.2 : 2.6;
+        const d = Math.hypot(x - s.x, z - s.z);
+        if (d < r) { const v = Math.pow(1 - d / r, 0.5) * (conifer ? 1 : winter ? 0.3 : 0.8); if (v > c) c = v; }
+      }
+    }
+    return c;
+  };
+  const cover = new Float32Array(nx * nz);
 
   // --- Gelände ---
   for (let iz = 0; iz < nz; iz++)
@@ -403,7 +441,7 @@ export function buildWorld(season, sites) {
       for (let y = Math.max(0, lo); y <= t; y++) {
         const depth = t - y;
         let c;
-        if (depth === 0) c = groundColor(winter, x, z, ix, iz, tr, st, bed, S);
+        if (depth === 0) { cover[ix + nx * iz] = coverAt(x, z); c = groundColor(winter, x, z, ix, iz, tr, st, bed, S, cover[ix + nx * iz]); }
         else if (winter && y > lo + 2 && !bed) c = vary(0xdfe6ee, 0.03, hash3(ix, y, iz));
         else if (depth < 3) c = vary(0x5b4433, 0.1, hash3(ix, y, iz));
         else c = vary(0x744a3b, 0.12, hash3(ix >> 1, y >> 1, iz >> 1)); // Buntsandstein
@@ -795,7 +833,7 @@ export function buildWorld(season, sites) {
   }
 
   return {
-    grid: g, trees: tg, bases, near, water: new Float32Array(water), bedMask, veg,
+    grid: g, trees: tg, bases, near, water: new Float32Array(water), bedMask, veg, cover,
     firePit: [FIRE[0], g.wy(T(IX(FIRE[0]), IZ(FIRE[1])) + 1) + 0.05, FIRE[1]],
     groundAt: (x, z) => g.wy(T(IX(x), IZ(z)) + 1),
   };

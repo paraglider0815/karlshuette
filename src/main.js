@@ -258,7 +258,7 @@ async function build(season) {
     await step('Schneedecke vorbereiten …');
     const solids = [{ grid: hut.grid, roof: false }, { grid: hut.roof, roof: true }];
     for (const b of outb) solids.push({ grid: b.grid, roof: false }, { grid: b.roof, roof: true });
-    group.add(snowpack.build({ world: world.grid, trees: world.trees, solids, paths: FOOTPATHS, noSnow: world.bedMask }));
+    group.add(snowpack.build({ world: world.grid, trees: world.trees, solids, paths: FOOTPATHS, noSnow: world.bedMask, cover: world.cover }));
     snowpack.setHeatSource(world.firePit[0], world.firePit[2], 2.5);
   } else if (snowpack.mesh) { snowpack.mesh.geometry.dispose(); snowpack.mesh = null; }
   // Bach mit veränderlichem Pegel, Pfützen; Eiszapfen an den Traufen; Wild
@@ -367,15 +367,20 @@ async function build(season) {
       rain: new Rain(scene),
       puffs: new TreePuffs(scene),
       flies: new Fireflies(scene),
+      // Fensterlicht als Lichtkegel schräg nach unten ins Freie (Punktlichter werfen keine Schatten und
+      // würden sonst durch den Dachüberstand die Stufen des Voxeldachs anstrahlen)
       windows: hut.anchors.windowLights.map((p) => {
-        const l = new THREE.PointLight(0xffa04a, 0, 8, 1.7);
-        l.position.set(...p); scene.add(l); return l;
+        const l = new THREE.SpotLight(0xffa04a, 0, 9, 0.75, 0.6, 1.6);
+        const out = Math.abs(p[0]) / 4.25 > Math.abs(p[2]) / 3 ? new THREE.Vector3(Math.sign(p[0]), 0, 0) : new THREE.Vector3(0, 0, Math.sign(p[2]));   // senkrecht aus der Wand
+        l.position.set(p[0] - out.x * 0.15, p[1] + 0.1, p[2] - out.z * 0.15);
+        l.target.position.set(p[0] + out.x * 3, p[1] - 1.6, p[2] + out.z * 3);
+        scene.add(l, l.target); return l;
       }),
       inside: hut.anchors.inside.map((p, i) => {
-        const l = new THREE.PointLight(i === 1 ? 0xff8a3a : 0xffc887, 0, i === 2 ? 5.5 : 4, 1.8);
+        const l = new THREE.PointLight(i === 1 ? 0xff8a3a : 0xffc887, 0, i === 2 ? 3.6 : 2.6, 2);
         l.position.set(...p); scene.add(l); return l;
       }),
-      lantern: (() => { const l = new THREE.PointLight(0xffb45e, 0, 5, 1.8); l.position.set(...hut.anchors.lantern); l.position.z += 0.25; scene.add(l); return l; })(),
+      lantern: (() => { const l = new THREE.PointLight(0xffb45e, 0, 4, 2); l.position.set(...hut.anchors.lantern); l.position.z += 0.25; scene.add(l); return l; })(),
     };
   }
   state.firePos = world.firePit;
@@ -480,12 +485,14 @@ function loop() {
   const flick = 0.93 + 0.05 * Math.sin(elapsed * 9.1) + 0.03 * Math.sin(elapsed * 23.7);
   matGlass.emissiveIntensity = state.glow * 1.25 * flick;
   if (fx) {
-    fx.windows.forEach((l) => { l.intensity = state.glow * 9 * flick; });
-    fx.lantern.intensity = state.glow * 3.5 * flick;
+    fx.windows.forEach((l) => { l.intensity = state.glow * 7 * flick; });
+    fx.lantern.intensity = state.glow * 1.8 * flick;
     // Innen: Tischlampe und Raumlicht abends, Herdglut sobald geheizt wird; bei abgenommenem Dach etwas mehr Raumlicht
-    fx.inside[0].intensity = state.glow * 1.4 * flick;
-    fx.inside[1].intensity = heat * 1.6 * (0.8 + 0.2 * Math.sin(elapsed * 7.3));
-    fx.inside[2].intensity = state.glow * 1.1 + state.cut * 0.6;
+    // Innenlichter: von außen nur durch die Fenster zu ahnen, bei abgenommenem Dach heller
+    const inK = 0.35 + 0.65 * state.cut;
+    fx.inside[0].intensity = state.glow * 1.4 * flick * inK;
+    fx.inside[1].intensity = heat * 1.6 * (0.8 + 0.2 * Math.sin(elapsed * 7.3)) * inK;
+    fx.inside[2].intensity = (state.glow * 1.1 + 0.6) * state.cut;
     fx.fire.update(dt, fireLife(h, winter), elapsed, wind);
     snowpack.heat = fx.fire.flame + fx.fire.ember * 0.3;           // Wärme des Feuers schmilzt Schnee ringsum
     const smokeRate = (winter ? 3 : 1.2) + state.glow * 3 + (inRange(h, 6.5, 9) ? 2 : 0);

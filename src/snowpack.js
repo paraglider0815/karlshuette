@@ -16,7 +16,9 @@ export class SnowPack {
     this.u = {
       uSD: { value: null }, uSB: { value: null }, uSG: { value: new THREE.Vector2() }, uSO: { value: new THREE.Vector2() },
       uSC: { value: CELL }, uSS: { value: STEP }, uCut: { value: 0 },
+      uWd: { value: new THREE.Vector2(1, 0) }, uRip: { value: 0 },
     };
+    this.rip = 0;
     this.meanCm = 0; this.maxCm = 0; this.roofCm = 0; this.meltRate = 0;
     this.walker = null; this.nextWalkH = 0.5;
   }
@@ -26,7 +28,7 @@ export class SnowPack {
    * world: Gitter der Detailwelt (gleiches Raster), trees: Gitter der nahen Bäume,
    * solids: [{ grid, roof }] weitere Gitter (Hütte, Dach, Nebengebäude), paths: Trampelpfade
    */
-  build({ world, trees, solids, paths, noSnow = null }) {
+  build({ world, trees, solids, paths, noSnow = null, cover = null }) {
     const W = world.nx, H = world.nz, N = W * H;
     Object.assign(this, { W, H, N, x0: world.ox, z0: world.oz, paths });
     const base = new Float32Array(N).fill(-1e4), flag = new Uint8Array(N), surf = new Float32Array(N);
@@ -58,15 +60,63 @@ export class SnowPack {
           if (wy > base[i] + 0.01) { base[i] = wy; flag[i] = roof ? 2 : 1; }
         }
     }
-    // unter Baumkronen keine geschlossene Schneedecke (dort sorgt der Shader für Schnee auf den Ästen)
+    // Unter Baumkronen fängt die Krone einen Großteil des Schnees ab (am Stamm fast alles, fleckig nach außen);
+    // Büsche und Jungwuchs (eigene Voxel nahe am Boden) bleiben schneefrei bzw. tragen den Shader-Schnee
+    this.icpt = new Float32Array(N).fill(1);
     for (let iz = 0; iz < H; iz++)
       for (let ix = 0; ix < W; ix++) {
         const i = ix + W * iz;
         for (let y = trees.ny - 1; y >= 0; y--)
-          if (trees.kind[ix + W * iz + sxz * y]) { if (trees.oy + (y + 1) * trees.size > base[i] + 0.3) flag[i] = 0; break; }
+          if (trees.kind[ix + W * iz + sxz * y]) { if (trees.oy + (y + 1) * trees.size > base[i] + 0.3 && trees.oy + y * trees.size < base[i] + 1.2) flag[i] = 0; break; }
+        if (cover && cover[i] > 0) {
+          const h = ((Math.imul(ix * 73856093 ^ iz * 19349663, 2654435761) >>> 0) / 4294967296);
+          this.icpt[i] = Math.max(0, 1 - cover[i] * (0.95 + 0.35 * h));
+        }
       }
     for (let i = 0; i < N; i++) surf[i] = base[i];
     Object.assign(this, { base, flag });
+    // Schneehauben: Auf erhöhten Flächen (Tisch, Bank, Steine, Dachränder) hält sich Schnee an der Kante nur
+    // ca. 12 cm hoch und wird nach innen um ca. 20 cm je 25-cm-Feld höher (Böschungswinkel), der Rest rutscht ab.
+    this.cap = new Float32Array(N);
+    {
+      const dist = new Int8Array(N).fill(-1), queue = [];
+      const nb = [1, -1, W, -W];
+      for (let i = 0; i < N; i++) {
+        if (!flag[i]) continue;
+        const ix = i % W;
+        for (const o of nb) {
+          const j = i + o;
+          if ((o === 1 && ix === W - 1) || (o === -1 && ix === 0) || j < 0 || j >= N) continue;
+          if (base[j] < base[i] - 0.3) { dist[i] = 0; queue.push(i); break; }
+        }
+      }
+      for (let q = 0; q < queue.length; q++) {
+        const i = queue[q], ix = i % W;
+        if (dist[i] >= 8) continue;
+        for (const o of nb) {
+          const j = i + o;
+          if ((o === 1 && ix === W - 1) || (o === -1 && ix === 0) || j < 0 || j >= N) continue;
+          if (!flag[j] || dist[j] >= 0 || Math.abs(base[j] - base[i]) > 0.3) continue;
+          dist[j] = dist[i] + 1; queue.push(j);
+        }
+      }
+      for (let i = 0; i < N; i++) {
+        const c = flag[i] === 2 ? 0.35 : 1.6;
+        this.cap[i] = dist[i] >= 0 ? Math.min(c, 0.12 + 0.2 * dist[i]) : c;
+      }
+      // Wechten: Kanten mit Absturz (Dachtraufe, Tisch, Bank, Steine) in alle vier Richtungen
+      const ci = [], cd = [];
+      for (let i = 0; i < N; i++) {
+        if (dist[i] !== 0) continue;
+        const ix = i % W;
+        DIRS.forEach(([dx, dz], d) => {
+          if ((dx === 1 && ix === W - 1) || (dx === -1 && ix === 0)) return;
+          const j = i + dx + dz * W;
+          if (j < 0 || j >= N || base[j] < base[i] - 0.3) { ci.push(i); cd.push(d); }
+        });
+      }
+      this.cornI = Int32Array.from(ci); this.cornD = Int8Array.from(cd); this.corn = new Float32Array(ci.length);
+    }
     this.depth = new Float32Array(N);
     // zum Rand der Detailzone hin auslaufen lassen (3 m), damit keine Stufe zum Fernbereich entsteht
     this.edge = new Float32Array(N);
@@ -110,7 +160,7 @@ export class SnowPack {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D uSD, uSB; uniform vec2 uSG, uSO; uniform float uSC, uSS, uCut;
-          varying float vSnowD;
+          varying float vSnowD; varying vec3 vSnowP; varying float vSnowTop;
           float sdep(ivec2 c){ return floor(texelFetch(uSD, c, 0).r / uSS + 0.35) * uSS; }
           bool sOn(vec2 b){ return b.g > 0.5 && !(b.g > 1.5 && uCut > 0.5); }`)
         .replace('#include <beginnormal_vertex>', `
@@ -139,13 +189,16 @@ export class SnowPack {
             objectNormal = vec3(float(dn.x), 0.0, float(dn.y));
           }
           if (sHide) snowP = vec3(0.0, -1e5, 0.0);
-          vSnowD = sd;`)
+          vSnowD = sd; vSnowP = snowP; vSnowTop = sDir == 4 ? 1.0 : 0.0;`)
         .replace('#include <begin_vertex>', 'vec3 transformed = snowP;');
       sh.fragmentShader = sh.fragmentShader
         .replace('normal *= faceDirection;', '')
-        .replace('#include <common>', '#include <common>\nvarying float vSnowD;')
+        .replace('#include <common>', '#include <common>\nvarying float vSnowD; varying vec3 vSnowP; varying float vSnowTop; uniform vec2 uWd; uniform float uRip;')
         .replace('#include <color_fragment>', `#include <color_fragment>
-          diffuseColor.rgb *= 0.93 + 0.07 * smoothstep(0.0, 0.3, vSnowD);   // dünner Schnee etwas grauer`);
+          diffuseColor.rgb *= 0.93 + 0.07 * smoothstep(0.0, 0.3, vSnowD);   // dünner Schnee etwas grauer
+          // Windgangeln: feine Rippen quer zum Wind auf windgepacktem Schnee
+          float wr = dot(vSnowP.xz, uWd) * 11.0 + sin(dot(vSnowP.xz, vec2(-uWd.y, uWd.x)) * 1.9) * 1.6;
+          diffuseColor.rgb *= 1.0 - uRip * vSnowTop * 0.07 * smoothstep(0.2, 0.95, sin(wr));`);
     };
     mat.customProgramCacheKey = () => 'snowpack';
     if (this.mesh) { this.mesh.geometry.dispose(); this.mesh.removeFromParent(); }
@@ -154,6 +207,11 @@ export class SnowPack {
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = false;
     this._surfOk = true;
+    // Wechten: Überhang (Platte) und hängende Lippe je Kante, als Instanzen
+    const nC = Math.max(1, this.corn.length);
+    const cm = new THREE.MeshLambertMaterial({ color: 0xf1f5fa });
+    this.cornMesh = [new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cm, nC), new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cm, nC)];
+    for (const m of this.cornMesh) { m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; this.mesh.add(m); }
     return this.mesh;
   }
 
@@ -162,16 +220,16 @@ export class SnowPack {
     const { W, H, base, depth, flag, fac, shel } = this;
     const sp = Math.hypot(wind.x, wind.z), wn = Math.min(1.5, sp / 12);
     const ux = sp > 0.01 ? wind.x / sp : 1, uz = sp > 0.01 ? wind.z / sp : 0;
-    // Versätze gegen den Wind (bis 4 m), einmal berechnet
-    const KX = new Int32Array(10), KZ = new Int32Array(10), KD = new Float32Array(10);
-    for (let k = 1; k <= 10; k++) { KX[k - 1] = Math.round(-ux * k * 1.6); KZ[k - 1] = Math.round(-uz * k * 1.6); KD[k - 1] = 1 / (k * 1.6 * CELL); }
+    // Versätze gegen den Wind (bis 7 m: Wehen reichen weit hinter Hindernisse), einmal berechnet
+    const NK = 14, KX = new Int32Array(NK), KZ = new Int32Array(NK), KD = new Float32Array(NK);
+    for (let k = 1; k <= NK; k++) { KX[k - 1] = Math.round(-ux * k * 2); KZ[k - 1] = Math.round(-uz * k * 2); KD[k - 1] = 1 / (k * 2 * CELL); }
     for (let iz = z0; iz < z1; iz++)
       for (let ix = 0; ix < W; ix++) {
         const i = ix + W * iz;
         if (!flag[i]) continue;
         const s0 = base[i] + depth[i];
         let maxSl = 0, sum = 0, cnt = 0;
-        for (let k = 0; k < 10; k++) {
+        for (let k = 0; k < NK; k++) {
           const x = ix + KX[k], z = iz + KZ[k];
           if (x < 0 || z < 0 || x >= W || z >= H) break;
           const j = x + W * z, d = base[j] + depth[j] - s0;
@@ -183,6 +241,76 @@ export class SnowPack {
         let f = 1 + wn * (2.4 * sheltered - 1.4 * exposed); f = f < 0.1 ? 0.1 : f > 4.5 ? 4.5 : f;
         fac[i] = f; shel[i] = wn * (sheltered - exposed);
       }
+  }
+
+  _cornices(D, snowfall, wx, sun) {
+    const { corn, cornI, cornD, depth, base, flag } = this;
+    if (!corn || !corn.length) return;
+    const sp = wx.speed, ux = sp > 0.01 ? wx.wind.x / sp : 1, uz = sp > 0.01 ? wx.wind.z / sp : 0;
+    const blow = smoothstep(4, 12, sp), T = wx.temp ?? -3;
+    // Transport über die Kante: Schneefall oder aufgewirbelter Altschnee
+    const transport = (snowfall + (sp > 7 && this.meanCm > 3 ? 0.5 : 0)) * blow;
+    for (let k = 0; k < corn.length; k++) {
+      const i = cornI[k], [dx, dz] = DIRS[cornD[k]];
+      const dot = dx * ux + dz * uz;
+      let c = corn[k];
+      if (depth[i] < 0.04) c = 0;
+      else {
+        if (dot > 0.4 && transport > 0) c += transport * dot * 0.35 * D * (1 - c / 0.6);       // wächst im Lee über die Kante
+        if (T > 0) c -= (T * 0.04 + sun * 0.03) * D; else c -= sun * 0.01 * D;
+        if (c > 0.42 && Math.random() < D * 0.25) {                                               // bricht ab
+          c = 0.05;
+          const j = i + dx + dz * this.W;
+          if (j >= 0 && j < this.N && flag[j] === 1) depth[j] += 0.12;
+        }
+        c = Math.min(c, depth[i] * 2 + 0.1);
+      }
+      corn[k] = c < 0 ? 0 : c;
+    }
+    this._cornDirty = true;
+  }
+
+  _cornWrite() {
+    const { corn, cornI, cornD, depth, base, flag, W } = this;
+    const [slab, lip] = this.cornMesh, m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    const cut = this.u.uCut.value > 0.5;
+    let n = 0;
+    for (let k = 0; k < corn.length; k++) {
+      const L = corn[k], i = cornI[k];
+      if (L < 0.03 || (cut && flag[i] === 2)) continue;
+      const [dx, dz] = DIRS[cornD[k]];
+      const sd = Math.floor(depth[i] / STEP + 0.35) * STEP, top = base[i] + sd;
+      const cx = this.x0 + ((i % W) + 0.5) * CELL, cz = this.z0 + (Math.floor(i / W) + 0.5) * CELL;
+      const h = Math.min(sd, 0.05 + 0.35 * L);
+      const ex = cx + dx * CELL / 2, ez = cz + dz * CELL / 2;
+      // Platte: von der Kante nach außen
+      p.set(ex + dx * L / 2, top - h / 2, ez + dz * L / 2);
+      sc.set(dx ? L : CELL, h, dz ? L : CELL); m.compose(p, q, sc); slab.setMatrixAt(n, m);
+      // Lippe: hängt vorne etwas herab
+      const ll = Math.max(0.04, L * 0.35), lh = h * 1.7;
+      p.set(ex + dx * (L - ll / 2), top - h * 0.25 - lh / 2, ez + dz * (L - ll / 2));
+      sc.set(dx ? ll : CELL * 0.9, lh, dz ? ll : CELL * 0.9); m.compose(p, q, sc); lip.setMatrixAt(n, m);
+      n++;
+    }
+    slab.count = lip.count = n;
+    slab.instanceMatrix.needsUpdate = lip.instanceMatrix.needsUpdate = true;
+    this.cornCount = n;
+  }
+
+  _relax() {
+    const { W, N, depth, flag, base } = this, MAX = 0.21;
+    for (let i = 0; i < N; i++) {
+      if (flag[i] !== 1) continue;
+      for (let k = 0; k < 2; k++) {
+        const j = k === 0 ? i + 1 : i + W;
+        if (j >= N || flag[j] !== 1 || (k === 0 && j % W === 0)) continue;
+        if (Math.abs(base[i] - base[j]) > 0.3) continue;          // Objektkante: dort gilt die Haube
+        if (this.icpt[i] < 0.6 || this.icpt[j] < 0.6) continue;     // Baumtrichter unter der Krone bleibt stehen
+        const dd = depth[i] - depth[j];
+        if (dd > MAX) { const m = (dd - MAX) * 0.35; depth[i] -= m; depth[j] += m; }
+        else if (dd < -MAX) { const m = (-dd - MAX) * 0.35; depth[j] -= m; depth[i] += m; }
+      }
+    }
   }
 
   /** Wärmequelle (Lagerfeuer): Felder im Umkreis r mit Gewicht (1 - d/r)^1,2 */
@@ -234,12 +362,12 @@ export class SnowPack {
       for (let i = 0; i < N; i++) {
         const fl = flag[i];
         if (!fl) continue;
-        let d = depth[i] + rate * fac[i] * edge[i] - melt;
+        let d = depth[i] + rate * fac[i] * edge[i] * this.icpt[i] - melt;
         if (fl === 1) { nm++; if (melt > 0) melted += Math.min(melt, depth[i]); }
         const sh = shel[i];
         if (erode && sh < -0.05 && d > 0) { let e = erode * -sh * 3; if (e > d) e = d; d -= e; moved += e; }
         else if (erode && sh > 0.05) wsum += sh;
-        const cap = (fl === 2 ? 0.35 : 1.6) * edge[i];                               // Dach: rutscht ab ~35 cm ab
+        const cap = this.cap[i] * edge[i];                                           // Dach ~35 cm, Hauben auf Kanten
         depth[i] = d < 0 ? 0 : d > cap ? cap : d;
       }
       // Lagerfeuer: Schnee schmilzt in der Nähe (bis ca. 1 m/h direkt am Ring, in 2 m noch einige cm/h), auch Neuschnee bleibt nicht liegen
@@ -251,6 +379,12 @@ export class SnowPack {
         const k = moved / wsum;
         for (let i = 0; i < N; i++) if (flag[i] === 1 && shel[i] > 0.05) { const d = depth[i] + shel[i] * k; depth[i] = d > 1.6 ? 1.6 : d; }
       }
+      // Abrutschen: Zwischen benachbarten Bodenfeldern ist der Höhenunterschied der Schneedecke begrenzt
+      // (ca. 40°), Wehen laufen deshalb als Hang aus statt als senkrechte Wand
+      this._relax();
+      this._cornices(D, snowfall, wx, sun);
+      // Windgangeln: entstehen bei Wind auf liegendem Schnee, frischer Schnee deckt sie zu
+      this.rip = clamp(this.rip + D * (smoothstep(5, 12, wx.speed) * 0.6 - snowfall * 0.8 * (1 - smoothstep(5, 12, wx.speed))), 0, 1);
       this.texD.needsUpdate = true;
       // Schmelzwasser (m Schneehöhe je Szenenstunde, Mittel über die Bodenflächen) für Bach und Pfützen
       this.meltRate = nm ? melted / nm / D : 0;
@@ -275,6 +409,9 @@ export class SnowPack {
       }
       if (w.s >= len) { w.seg++; w.s = 0; w.step = 0; if (w.seg >= w.pts.length - 1) this.walker = null; }
     }
+    if (this._cornDirty || this._cutPrev !== cut) { this._cornWrite(); this._cornDirty = false; this._cutPrev = cut; }
+    if (wx.speed > 0.5) this.u.uWd.value.set(wx.wind.x / wx.speed, wx.wind.z / wx.speed);
+    this.u.uRip.value = this.rip;
     // Statistik (offene Bodenflächen) und Textur
     this._statT = (this._statT || 0) - dt;
     if (this._statT <= 0) {

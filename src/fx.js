@@ -60,7 +60,7 @@ export class Fire {
     this.mesh.frustumCulled = false;
     this.mesh.setColorAt(0, new THREE.Color());
     this.p = Array.from({ length: max }, () => ({ alive: false }));
-    this.light = new THREE.PointLight(0xff7a2a, 0, 14, 1.6);
+    this.light = new THREE.PointLight(0xff7a2a, 0, 9, 1.8);
     this.light.position.copy(this.origin).add(new THREE.Vector3(0, 0.6, 0));
     scene.add(this.light);
     this.R = rng(9); this.acc = 0; this.level = 0;
@@ -146,7 +146,7 @@ export class Fire {
     });
     if (this.embers.instanceColor) this.embers.instanceColor.needsUpdate = true;
     const flick = 0.75 + 0.15 * Math.sin(elapsed * 13) + 0.1 * Math.sin(elapsed * 31 + 1.3);
-    this.light.intensity = 16 * big * flick + 2.6 * em * (0.85 + 0.15 * Math.sin(elapsed * 1.7));
+    this.light.intensity = 8.5 * big * flick + 1.6 * em * (0.85 + 0.15 * Math.sin(elapsed * 1.7));
     this.light.color.setRGB(1, 0.48 - 0.2 * (1 - Math.min(1, lv * 2)) * em, 0.16);     // Glut tiefer rot
     // Rauch passend zum Feuer: beim Anzünden dicker, heller Qualm, der schwer und tief abzieht;
     // lodernd wenig, dünner, bläulicher Rauch, der schnell und hoch steigt; Glut: dünne, langsame Fäden
