@@ -476,6 +476,15 @@ export class SnowPack {
     return this.base[i] + d * 0.6;
   }
 
+  /** Schneeoberfläche für leichte Tiere (k: Anteil der Tiefe, den sie nicht einsinken), -Infinity ohne Schnee */
+  surfaceAt(x, z, k = 1) {
+    const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);
+    if (!this.depth || cx < 0 || cz < 0 || cx >= this.W || cz >= this.H) return -Infinity;
+    const i = cx + this.W * cz, d = this.depth[i];
+    if (this.flag[i] !== 1 || d < 0.02) return -Infinity;
+    return this.base[i] + d * k;
+  }
+
   /** Fußabdruck: Schnee an der Stelle festtreten */
   stamp(x, z, keep = 0.22) {
     const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);

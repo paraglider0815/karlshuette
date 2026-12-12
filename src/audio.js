@@ -231,6 +231,32 @@ export class Soundscape {
       this._noise(d, t, 0.6, 1, 'lowpass', 160, 0.8, this.brown);
       this._tone(d, t, 70, 38, 0.4, 0.8, 'sine');
       this._noise(d, t + 0.05, 0.35, 0.25, 'lowpass', 600, 0.7, this.brown);
+    } else if (kind === 'howl') {               // Wolf: langgezogenes Heulen, steigt an, hält, fällt ab
+      const n = 1 + Math.floor(rand(0, 2));
+      for (let i = 0; i < n; i++) {
+        const s = t + i * rand(4.5, 6), dur = rand(3.2, 4.6), f0 = rand(330, 400), f1 = f0 * rand(1.35, 1.6);
+        const o = ctx.createOscillator(); o.type = 'triangle';
+        o.frequency.setValueAtTime(f0, s); o.frequency.linearRampToValueAtTime(f1, s + 0.9); o.frequency.setValueAtTime(f1, s + dur * 0.6);
+        o.frequency.exponentialRampToValueAtTime(f0 * 0.8, s + dur);
+        const lfo = ctx.createOscillator(), lg = this._gain(4); lfo.frequency.value = 5.5; lfo.connect(lg).connect(o.frequency);
+        const lp = this._filt('lowpass', 1600, 0.8), g = this._gain(0);
+        g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.32, s + 0.7); g.gain.setValueAtTime(0.32, s + dur * 0.65); g.gain.linearRampToValueAtTime(0, s + dur);
+        o.connect(lp).connect(g).connect(d); o.start(s); o.stop(s + dur + 0.1); lfo.start(s); lfo.stop(s + dur + 0.1);
+        this._noise(d, s, dur, 0.035, 'bandpass', f1 * 2, 2);
+      }
+    } else if (kind === 'stagbark') {          // Rotwild schreckt: tiefes, kurzes "böh"
+      const n = 1 + Math.floor(rand(0, 2));
+      for (let i = 0; i < n; i++) {
+        const s = t + i * rand(0.9, 1.4);
+        this._noise(d, s, 0.32, 0.8, 'bandpass', 380, 2, this.brown);
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(150, s); o.frequency.exponentialRampToValueAtTime(105, s + 0.3);
+        const bp = this._filt('bandpass', 450, 1.4), g = this._gain(0);
+        g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.5, s + 0.04); g.gain.exponentialRampToValueAtTime(0.001, s + 0.35);
+        o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + 0.38);
+      }
+    } else if (kind === 'squeak') {            // Maus fiept
+      for (let i = 0; i < 2 + Math.floor(rand(0, 3)); i++) { const s = t + i * rand(0.07, 0.14), f = rand(5500, 7500); this._tone(d, s, f, f * 1.1, 0.05, 0.2, 'sine'); }
     } else if (kind === 'drip') {               // Tropfen
       const f = rand(1500, 2600);
       this._tone(d, t, f, f * 1.6, 0.05, 0.25, 'sine');

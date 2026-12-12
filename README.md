@@ -47,7 +47,18 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - **Eiszapfen** an allen Traufen wachsen, tropfen, tauen und brechen ab.
   - **Dachlawinen**: Liegt viel Schnee auf dem Dach (bis knapp 1 m) und wird es warm, rutscht eine ganze Dachseite ab und bleibt als Wall unter der Traufe liegen.
   - **Schnee auf den Bäumen** wächst bei Schneefall und wird bei Wind schnell abgeschüttelt, mit stäubenden Schneewolken.
-- **Wild**: Rehe kommen in der Dämmerung zum Äsen auf die Lichtung, nachts schnürt ein Fuchs vorbei und springt im Schnee nach Mäusen. Tagsüber landen ab und zu Gimpel oder Buchfinken, ein Eichhörnchen wechselt den Baum, und ein Mäusebussard kreist über der Lichtung. Kommt man zu nah, flüchten sie. Im Schnee bleiben Spuren.
+- **Wild**:
+  - In der Dämmerung kommen Rehe und Rotwild (Hirsch mit Geweih oder Kahlwild) zum Äsen auf die Lichtung, dazu ein Feldhase.
+  - Nachts schnürt ein Fuchs vorbei. Mäuse huschen über den Boden oder tauchen kurz aus dem Schnee auf.
+  - Sehr selten trabt nachts ein Wolf über die Lichtung und heult.
+  - Tagsüber landen ab und zu Gimpel oder Buchfinken, ein Eichhörnchen wechselt den Baum, und ein Mäusebussard kreist über der Lichtung.
+  - Die Häufigkeit folgt dem Bestand im Nordschwarzwald (Rotwildgebiet, Wolfsterritorien Hornisgrinde/Enztal).
+- **Jagd**: Treffen Räuber und Beute aufeinander, wird gejagt.
+  - Der Wolf pirscht sich an Rotwild, Reh oder Hase heran und hetzt; selbst einen Fuchs jagt er davon.
+  - Der Fuchs macht den Mäusesprung oder hetzt einen Hasen, der Haken schlägt.
+  - Der Bussard stößt auf Mäuse herab.
+  - Erfolg ist selten. Große Beute wird nur außer Sicht im Wald geschlagen, eine gefangene Maus wird davongetragen.
+  - Kommt man zu nah, flüchten alle. Im Schnee bleiben Spuren.
 - **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Farne, Brombeere, Weidenröschen, Totholz.
 - **Klangkulisse** (Web Audio, ohne Audiodateien): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
 - **Kamera**:
@@ -74,8 +85,8 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
-`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,fuchs,vogel,eichhorn,bussard`, `walk`.
-Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild`, `__tour`, `__sound.debug()` und `__fps`.
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`.
+Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()` und `__fps`.
 
 ## Starten und bauen
 
@@ -115,7 +126,7 @@ flowchart LR
   SNOW[src/snowpack.js<br/>Schneedecke, Verwehungen, Spuren] --> MAIN
   H2O[src/water.js<br/>Bachpegel, Pfützen] --> MAIN
   ICE[src/icicles.js<br/>Eiszapfen] --> MAIN
-  WILD[src/wildlife.js<br/>Rehe, Fuchs, Vögel, Eichhörnchen] --> MAIN
+  WILD[src/wildlife.js<br/>Wild, Vögel, Jagd] --> MAIN
   SKY[src/sky.js<br/>Sonne, Mond, Sterne, Wolken] --> MAIN
   FX[src/fx.js<br/>Rauch, Feuer, Flocken, Regen] --> MAIN
   AUD[src/audio.js<br/>Klangkulisse] --> MAIN
@@ -138,7 +149,7 @@ flowchart LR
 | `src/fx.js` | Kaminrauch, Lagerfeuer, Schneeflocken, Schneefegen, Regen, Schnee von Ästen, Glühwürmchen |
 | `src/water.js` | Bachpegel, Eis und Pfützen aus Regen und Schmelzwasser |
 | `src/icicles.js` | Eiszapfen an den Traufen: Wachstum, Tropfen, Abbrechen |
-| `src/wildlife.js` | Rehe, Fuchs, Gimpel/Buchfinken, Eichhörnchen, Bussard: Voxelmodelle, Gangarten, Verhalten, Spuren |
+| `src/wildlife.js` | Reh, Rotwild, Feldhase, Maus, Fuchs, Wolf, Gimpel/Buchfinken, Eichhörnchen, Bussard: Voxelmodelle, Gangarten, Verhalten, Häufigkeit, Jagd, Spuren |
 | `openspec/specs/` | Anforderungen als OpenSpec-Spezifikationen (`openspec list --specs`) |
 | `src/walk.js` | Zu-Fuß-Modus: Anflug, Steuerung wie Minecraft, Kollision mit den Voxelgittern |
 | `src/audio.js` | prozedurale Klangkulisse mit Web Audio |

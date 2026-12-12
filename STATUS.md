@@ -1,4 +1,4 @@
-# Karlshütte – Voxel-Szene · Stand 2026-12-11
+# Karlshütte – Voxel-Szene · Stand 2026-12-12
 
 Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mit Tag-Nacht-Zyklus.
 
@@ -7,7 +7,7 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 - **Entwicklung:** `python3 -m http.server 8777` im Projektordner, dann http://127.0.0.1:8777/
 - Nach Änderungen an `src/` die Einzeldatei neu bauen: `python3 build.py`
 - Projektbeschreibung mit Screenshots: `README.md` (Bilder in `docs/img/`, erzeugt mit Headless-Chrome und `?hideui`)
-- URL-Parameter zum Testen: `?t=19.5` (Uhrzeit), `&season=summer`, `&pause`, `&notour`, `&nointro`, `&view=theta,phi,radius`, `&target=x,y,z`, `&inside`, `&hideui`, `&weather=…`, `&wild=reh,fuchs,vogel,eichhorn,bussard`, `&walk`
+- URL-Parameter zum Testen: `?t=19.5` (Uhrzeit), `&season=summer`, `&pause`, `&notour`, `&nointro`, `&view=theta,phi,radius`, `&target=x,y,z`, `&inside`, `&hideui`, `&weather=…`, `&wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `&walk`
 - Beim Aufruf: Anflug aus 90 m Entfernung, 24 s lang gleichmäßig heranzoomen, dann nahtlos in die Kamerafahrt (Konstanten `INTRO_*` in `src/main.js`). Maus/Touch bricht den Anflug ab.
 
 ## Diskette „Bilder Karlshütte 12_2026“ (Foto-Download)
@@ -38,7 +38,20 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 - **Temperatur** (`weather.temp`): Jahreszeit + Sonne + Wetterlage, klare Nächte kälter; über ca. +1 °C fällt Regen statt Schnee (`rainFrac`). Neue Wetterlage **Tauwetter** (`tau`, Knopf „Tau“ im Winter): mild, Regen auf Schnee
 - `src/water.js` – **Bach mit veränderlichem Pegel**: Regen und Schmelzwasser (`snowpack.meltRate`) füllen einen Speicher, der mit ca. 3 Szenenstunden abfließt; der Bach steigt, trübt sich braun, schäumt und tritt über die flachen Ufer. Eis wächst bei Frost und taut/bricht bei Hochwasser auf. **Pfützen** auf dem Erdweg (vor allem in den Fahrspuren) füllen sich mit der Nässe und frieren bei Frost. Wasserflächen als Feldliste aus `buildWorld` (`world.water`), Pegel im Shader. Konsole `__hydro`
 - `src/icicles.js` – **Eiszapfen** an allen Traufen (Hütte, Schopf, Klo; automatisch aus den Dachgittern bestimmt): wachsen, wenn Dachschnee durch Sonne oder Ofenwärme (nur Hütte) schmilzt und an der Traufe gefriert; tropfen (jeder Zapfen in eigenem, unregelmäßigem Takt), tauen über 0 °C, brechen bei Tauwetter/Sturm ab, fallen und klirren. Konsole `__ice.stats`
-- `src/wildlife.js` – **Wild**: Rehe (meist einzeln, selten 2–3) kommen in der Dämmerung aus dem Wald, äsen und sichern auf der Lichtung, ziehen wieder ab; ein Fuchs schnürt nachts über die Lichtung, schnuppert an der Feuerstelle, Mäusesprung im Schnee, im Winter Bellschrei der Füchsin (Ranzzeit). Selten: nie Reh und Fuchs gleichzeitig, mehrere Minuten Pause zwischen Besuchen. Kommt die Kamera zu nah, flüchten sie (Reh mit Schrecklaut). Trittsiegel in der Schneedecke. Tagsüber selten: **Gimpel** (Winter, mit Weibchen) bzw. **Buchfinken** (Sommer), 1–3 Vögel, fliegen im Wellenflug ein, hüpfen und picken, fliegen bei Annäherung in eine Baumkrone ab; **Eichhörnchen** klettert einen Stamm herab, hüpft über den Boden, macht Männchen, klettert einen anderen Baum hinauf; **Mäusebussard** kreist hoch über der Lichtung und ruft (ohne Schattenwurf, gegen Flimmern). Auch sie nie gleichzeitig mit anderen Tieren, kaum bei Niederschlag. Test: `?wild=reh,fuchs,vogel,eichhorn,bussard`, Konsole `__wild.spawn('vogel')`, `__wild.status`
+- `src/wildlife.js` – **Wild**: Rehe (meist einzeln, selten 2–3) kommen in der Dämmerung aus dem Wald, äsen und sichern auf der Lichtung, ziehen wieder ab; ein Fuchs schnürt nachts über die Lichtung, schnuppert an der Feuerstelle, Mäusesprung im Schnee, im Winter Bellschrei der Füchsin (Ranzzeit). Selten: nie Reh und Fuchs gleichzeitig, mehrere Minuten Pause zwischen Besuchen. Kommt die Kamera zu nah, flüchten sie (Reh mit Schrecklaut). Trittsiegel in der Schneedecke. Tagsüber selten: **Gimpel** (Winter, mit Weibchen) bzw. **Buchfinken** (Sommer), 1–3 Vögel, fliegen im Wellenflug ein, hüpfen und picken, fliegen bei Annäherung in eine Baumkrone ab; **Eichhörnchen** klettert einen Stamm herab, hüpft über den Boden, macht Männchen, klettert einen anderen Baum hinauf; **Mäusebussard** kreist hoch über der Lichtung und ruft (ohne Schattenwurf, gegen Flimmern). Auch sie nie gleichzeitig mit anderen Tieren, kaum bei Niederschlag. Neu (Change `wild-jagd`):
+  - **Maus**: Wald- oder Rötelmaus, häufigste Art, meist Dämmerung/Nacht; im Winter auf der Schneeoberfläche (`snowpack.surfaceAt`), taucht ab.
+  - **Feldhase**: selten, äst in kleinen Sprüngen, macht Männchen, duckt sich, flüchtet Haken schlagend.
+  - **Rotwild**: Hirsch mit Geweih (im Winter mit Mähne, im Sommer Bast), zwei Hirsche oder Kahlwildrudel; Schrecken `stagbark`.
+  - **Wolf**: sehr selten, nachts, trabt über die Lichtung, heult (`howl`), meidet Menschen ab 14 m.
+  - Häufigkeit per `RATE` (Sekunden zwischen Besuchen) und Tageszeit-Aktivität; Begegnungs-Spawns (`_encounters`): Beute lockt passenden Räuber, `cool.enc` 120 s.
+  - Jagd per `HUNT` (Reichweite, Erfolgsquote, Hetzdauer):
+    - Wolf: Rotwild 10 %, Reh 18 %, Hase 12 %, Fuchs 0 %.
+    - Fuchs: Hase 10 %, Maus 35 %.
+    - Bussard: Maus 45 %.
+  - Ablauf: anpirschen, Beute bemerkt den Räuber auf 8–20 m, Spurt bzw. Mäusesprung bzw. Stoßflug.
+  - Große Beute wird nur außer Sicht im Wald geschlagen, Mäuse werden im Fang getragen.
+  - `Animal` gilt bei hohem Tempo eher als angekommen; vorher konnten flüchtende Tiere ihr Ziel endlos umkreisen und alle weiteren Besuche blockieren. Zusätzlich Absicherung per Höchstdauer.
+  - Test: `?wild=hirsch,maus`, Konsole `__wild.encounter('wolf','reh')`, `__wild.tame = true` (Kamera verscheucht nichts), `__wild.status`.
 - **Vegetation nach den Fotos (Nov./Dez. 2026)**: Mischwald aus Fichte, Weißtanne (silbergraue Rinde, Astetagen, stumpfe Krone), Buchengruppen und Birken am Rand (auch im Instancing-Wald, `TREE_VARIANTS`); Moos am Stammfuß, tote untere Äste mit Bartflechten; junge Buchen mit rostbraunem Winterlaub, Fichten-/Tannen-Jungwuchs, Heidelbeer-Teppiche, Rippenfarn (immergrün), Adlerfarn (im Winter braun), Brombeere, Weidenröschen (Winter: Samenwolle), dürres Gras, Totholz mit Moos und Pilzen; Waldboden mit Moospolstern und Buchenlaub, unter dichten Kronen im Winter fleckig; Felsen bemoost; Klo-Dach mit Moos
 - `src/fx.js` – Kaminrauch, Lagerfeuer (beide mit Wind), Schneeflocken über echtem Gelände (Höhenkarte) mit Winddrift und Wirbeln, Schneefegen am Boden bei Sturm, Regenschlieren, Schnee stäubt bei Böen von den Fichten, Glühwürmchen
 - `src/audio.js` – prozedurale Klangkulisse (Wind/Regen/Donner aus dem Wetter) (Web Audio, keine Dateien): Wind/Rauschen (stärker weit draußen), Bach (Winter halb vereist), Lagerfeuer (Entfernung + im Bild/außerhalb, Stereo-Panorama), Vögel (Sommer: Buchfink, Amsel, Meise, Rotkehlchen, Specht, Morgenchor; Winter: Meise, Kolkrabe, Schnee vom Ast), nachts Waldkauz, Sommernacht Grillen. Wind folgt der Wettersimulation, Sturmheulen ab ca. 8 m/s, Regenrauschen, Donner. Start nach erstem Klick/Tastendruck (Browser-Regel), Schalter „Ton“, `?mute`. Test: `__sound.debug()` in der Konsole
@@ -54,7 +67,7 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 - Position der Rückseitenfenster aus Innenfotos geschätzt; Möbelmaße im Innenraum aus Fotos geschätzt
 - Lage der Brennholzstapel an der Wegkreuzung nach Foto geschätzt
 - Lage von Feuerstelle, Picknickgarnitur, Holzpolter und Graben nach Fotos geschätzt (nicht in OSM)
-- Mondphasen; weitere Tiere (Eichhörnchen, Kolkraben im Flug)
+- Mondphasen; weitere Tiere (Kolkraben im Flug, Wildschwein, Auerhuhn)
 - Klang: synthetische Web-Audio-Klänge evtl. durch echte, frei lizenzierte Aufnahmen ersetzen/ergänzen (z. B. xeno-canto; Lizenz + Quellenangabe, Dateigröße beachten)
 - Auflösung nach Kameraentfernung: Baum-LOD nach Kamera und 50-cm-Ring umgesetzt; volle Kachel-LOD nur bei deutlich größerer Szene
 
@@ -62,7 +75,7 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 - `openspec/specs/<fähigkeit>/spec.md`: alle Anforderungen (aus PROMPT.md und den Chat-Wünschen) als OpenSpec-Requirements mit Szenarien, 15 Fähigkeiten (build-delivery, photo-download, hut, outbuildings, terrain, vegetation, sky-daylight, weather, snowpack, hydro-ice, campfire, wildlife, camera-ui, walk-mode, audio). Prüfen: `openspec validate --specs`, Übersicht `openspec list --specs`. Neue Wünsche künftig als Change unter `openspec/changes/`.
 
 ## Versionierung
-- Versionsnummer: Datei `VERSION` (bei jeder Veröffentlichung erhöhen); `build.py` schreibt `v<VERSION> · <Build-Datum>` dezent unter den Titel (ungebaut: „dev“). Aktuell v1.0.
+- Versionsnummer: Datei `VERSION` (bei jeder Veröffentlichung erhöhen); `build.py` schreibt `v<VERSION> · <Build-Datum>` dezent unter den Titel (ungebaut: „dev“). Aktuell v1.1.
 - GitHub (privat): https://github.com/paraglider0815/karlshuette – ohne `dist/` und `backup/` (Foto-ZIP bleibt lokal)
 
 ## Backup
