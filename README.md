@@ -36,10 +36,17 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Abends gehen die Lichter in der Hütte an, aus dem Kamin steigt Rauch, im Sommer fliegen Glühwürmchen.
   - Das Lagerfeuer wird angezündet (erst klein und qualmend), lodert, brennt herunter und glimmt als Glut nach. Rauch und Licht folgen der Phase, ringsum taut der Schnee.
 - **Wetter** (Auto oder manuell):
-  - **Wetterlagen**: klar, bewölkt, Schnee bzw. Regen, Nebel, Sturm, Gewitter.
+  - **Wetterlagen**: klar, bewölkt, Schnee bzw. Regen, Nebel, Sturm, Gewitter, Tauwetter, Inversion.
+  - **Inversion**: Unten im Tal liegt ein Nebelmeer, aus dem die Höhenzüge ragen. An der Hütte scheint die Sonne, die Luft ist klar und milder als sonst bei klarem Himmel. Im Sommer gibt es das nur als Talnebel am Morgen.
+  - **Raureif**: Bei Nebel und Frost wachsen Eisnadeln an Bäumen, Wänden und Kanten, vor allem auf der Windseite; in klaren Frostnächten etwas Reif. Sonne, Tauwetter und Wind lassen ihn fallen, Wind als stäubenden Eisstaub.
   - **Wind** aus WSW mit Böen. Er biegt die Bäume und treibt Flocken, Regen, Rauch, Feuer und Wolken.
   - **Schneedecke mit echter Höhe**: Sie wächst in Szenenzeit, im Zeitraffer bringt eine Nacht sichtbar Schnee.
   - **Verwehungen** im Windschatten, Abtrag an windexponierten Stellen, Tauen bei Sonne.
+  - **Schnee altert**:
+    - Neuschnee setzt sich in ein bis drei Tagen um etwa die Hälfte, bei milder Luft schneller.
+    - Nach Tauen oder Regen und anschließendem Frost entsteht Harsch. Er glänzt und glitzert in der Sonne, knirscht beim Gehen härter und trägt: Man sinkt kaum ein, Fuchs, Hase und Wolf laufen obenauf, Reh und Rotwild brechen ein.
+    - Altschnee wird grau, unter den Bäumen mit Nadeln und Rindenstücken. Neuschnee deckt alles wieder zu.
+    - Die Statuszeile zeigt Pulver, gesetzt, Harsch, Nassschnee oder Altschnee.
   - **Fußspuren** der Hüttengäste, die wieder zuschneien.
   - Regen macht Flächen nass. Gewitter bringen Blitze und Donner.
   - **Temperatur und Tauwetter**: Über ca. +1 °C regnet es statt zu schneien, die Schneedecke taut.
@@ -85,7 +92,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
-`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`.
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`.
 Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()` und `__fps`.
 
 ## Starten und bauen
@@ -122,7 +129,8 @@ flowchart LR
   VOX[src/voxel.js<br/>Gitter, Mesher, Himmelssicht] --> HUT[src/hut.js<br/>Hütte + Innenraum]
   VOX --> OUT[src/outbuildings.js<br/>Schopf, Klo]
   VOX --> WORLD
-  WX[src/weather.js<br/>Wetter, Wind, Shader-Baustein] --> MAIN
+  WX[src/weather.js<br/>Wetter, Wind, Raureif, Shader-Baustein] --> MAIN
+  FOG[src/fogsea.js<br/>Nebelmeer] --> MAIN
   SNOW[src/snowpack.js<br/>Schneedecke, Verwehungen, Spuren] --> MAIN
   H2O[src/water.js<br/>Bachpegel, Pfützen] --> MAIN
   ICE[src/icicles.js<br/>Eiszapfen] --> MAIN
@@ -143,8 +151,9 @@ flowchart LR
 | `src/outbuildings.js` | Holzschopf und Klohäuschen mit Innenraum |
 | `src/world.js` | Detailwelt (25 cm), Ring (50 cm), Fernbereich (1 m), Horizont (6 m), Bäume, Wege, Bäche, Lichtung |
 | `src/geo.js`, `src/geodata.js` | Umrechnung real → Szene (die Türseite zeigt nach NNO), Höhenabfrage, OSM-Daten |
-| `src/weather.js` | Wetterlagen, Wind und Böen, Nässe, Blitze; Shader-Baustein für Schnee, Nässe und Baumbiegung |
-| `src/snowpack.js` | Schneehöhe je 25-cm-Feld; die Darstellung berechnet der Vertex-Shader aus Höhentexturen |
+| `src/weather.js` | Wetterlagen, Wind und Böen, Nässe, Raureif, Blitze; Shader-Baustein für Schnee, Nässe, Raureif und Baumbiegung |
+| `src/fogsea.js` | Nebelmeer im Tal bei Inversion, mit weichem Ufer an den Hängen (Gelände aus EU-DEM) |
+| `src/snowpack.js` | Schneehöhe je 25-cm-Feld mit Setzung, Harsch und Verschmutzung; die Darstellung berechnet der Vertex-Shader aus Höhentexturen |
 | `src/sky.js` | Himmels-Shader, Sonne, Mond, Sterne, Wolken, bedeckter Himmel, Blitzlicht |
 | `src/fx.js` | Kaminrauch, Lagerfeuer, Schneeflocken, Schneefegen, Regen, Schnee von Ästen, Glühwürmchen |
 | `src/water.js` | Bachpegel, Eis und Pfützen aus Regen und Schmelzwasser |

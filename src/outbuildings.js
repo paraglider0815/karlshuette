@@ -117,7 +117,8 @@ export function buildShed(season, c, groundAt) {
     snowPass(g, { prob: { [K.SOLID]: 0.6 }, mask: (x, y, z) => { const i = x - O, k = z - O; return !(i >= 0 && i < L && k >= 0 && k < D); } });
     snowPass(roof, { prob: { [K.ROOF]: 1 } });
   }
-  return { grid: g, roof };
+  // Innenraum (ohne Raureif): innerhalb der Wände, Boden bis knapp unter das Dach
+  return { grid: g, roof, inner: [x0 + (O + 1) * V, floorY - 0.3, z0 + (O + 1) * V, x0 + (O + L - 1) * V, floorY + 2.0, z0 + (O + D - 1) * V] };
 }
 
 // ---------------- Klohäuschen ----------------
@@ -198,5 +199,5 @@ export function buildKlo(season, c, groundAt) {
     snowPass(g, { prob: { [K.SOLID]: 0.5 }, mask: (x, y, z) => { const i = x - O, k = z - O; return !(i >= 0 && i < W && k >= 0 && k < D); } });
     snowPass(roof, { prob: { [K.ROOF]: 1 } });
   }
-  return { grid: g, roof };
+  return { grid: g, roof, inner: [x0 + (O + 1) * V, floorY - 0.3, z0 + (O + 1) * V, x0 + (O + W - 1) * V, floorY + 1.9, z0 + (O + D - 1) * V] };
 }

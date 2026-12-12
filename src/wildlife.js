@@ -8,6 +8,8 @@ import { animalBlocked, openness } from 'world';
 const TAU = Math.PI * 2;
 // Trittsiegel: wie viel Schnee unter dem Tritt bleibt (schwer = tief)
 const STAMP = { reh: 0.35, hirsch: 0.25, wolf: 0.45, fuchs: 0.55, hase: 0.7 };
+// Harsch trägt: so weit bleiben diese Arten auf der Schneeoberfläche (Reh und Rotwild brechen ein)
+const CRUST_K = { fuchs: 0.9, wolf: 0.6, hase: 1 };
 
 function partMesh(mat, nx, ny, nz, V, pivot, fill) {
   const g = new VoxelGrid({ nx, ny, nz, size: V, ox: -pivot[0] * V, oy: -pivot[1] * V, oz: -pivot[2] * V });
@@ -414,7 +416,10 @@ class Animal {
     const fx = Math.cos(this.yaw), fz = -Math.sin(this.yaw);
     this.x += fx * this.speed * dt; this.z += fz * this.speed * dt;
     // Gelände: Höhe und Neigung
-    const gAt = this.floatK ? (x, z) => e.top(x, z, this.floatK) : e.groundAt;   // leichte Tiere (Hase) laufen auf dem Schnee
+    // leichte Tiere (Hase) laufen auf dem Schnee, auf Harsch auch Fuchs und Wolf
+    const crust = e.crust ? e.crust() : 0;
+    const fk = Math.max(this.floatK || 0, (CRUST_K[this.kind] || 0) * crust);
+    const gAt = fk > 0.05 ? (x, z) => e.top(x, z, fk) : e.groundAt;
     const g0 = gAt(this.x, this.z), gf = gAt(this.x + fx * this.len * 0.4, this.z + fz * this.len * 0.4), gb = gAt(this.x - fx * this.len * 0.4, this.z - fz * this.len * 0.4);
     let y = Math.max(g0, (gf + gb) / 2);
     // Gangart: Beine schwingen, Körper wippt
@@ -429,7 +434,7 @@ class Animal {
       const f = ((p % 1) + 1) % 1;
       if (this.speed > 0.15 && L.prev < 0.5 && f >= 0.5 && e.stamp) {
         const wx = this.x + fx * L.lx + Math.sin(this.yaw) * L.lz, wz = this.z + fz * L.lx + Math.cos(this.yaw) * L.lz;
-        e.stamp(wx, wz, STAMP[this.kind] ?? 0.55);
+        { const k = STAMP[this.kind] ?? 0.55, c = CRUST_K[this.kind] ? crust : crust * 0.4; e.stamp(wx, wz, k + (1 - k) * 0.75 * c); }   // Harsch: flachere Trittsiegel
       }
       L.prev = f;
     }
@@ -729,17 +734,17 @@ export class Wildlife {
     this.small = [];        // Vögel, Bussard, Eichhörnchen: { kind, list, ... }
     this.cool = { any: 60, maus: 40, reh: 90, vogel: 60, fuchs: 150, eichhorn: 90, bussard: 120, hirsch: 240, hase: 200, wolf: 900, enc: 30 };
     this.precip = 0; this.sunAlt = 0;
-    this.groundAt = () => 0; this.snowAt = () => -Infinity; this.stamp = null; this.season = 'winter'; this.bases = []; this.treeSolid = null;
+    this.groundAt = () => 0; this.snowAt = () => -Infinity; this.crust = () => 0; this.stamp = null; this.season = 'winter'; this.bases = []; this.treeSolid = null;
     this.onSound = null;   // (kind, x, y, z)
     this.log = [];
   }
-  setWorld({ groundAt, stamp, snowAt = () => -Infinity, season, bases = [], treeSolid = null }) {
+  setWorld({ groundAt, stamp, snowAt = () => -Infinity, crust = () => 0, season, bases = [], treeSolid = null }) {
     for (const H of this.herds) for (const a of H.deer) a.dispose();
     for (const a of [this.fox, this.wolf, this.hare]) if (a) a.dispose();
     for (const m of this.mice) disposeModel(m);
     for (const g of this.small) for (const m of g.list) disposeModel(m);
     this.herds = []; this.fox = null; this.wolf = null; this.hare = null; this.mice = []; this.small = [];
-    Object.assign(this, { groundAt, stamp, snowAt, season, bases, treeSolid });
+    Object.assign(this, { groundAt, stamp, snowAt, crust, season, bases, treeSolid });
   }
   get herd() { return this.herds.find((H) => H.kind === 'reh') || null; }
   get busy() { return !!(this.herds.length || this.fox || this.wolf || this.hare || this.mice.length || this.small.length); }
@@ -770,7 +775,7 @@ export class Wildlife {
   }
   _env() {
     const groundAt = this.groundAt, snowAt = this.snowAt;
-    return { scene: this.scene, groundAt, stamp: this.season === 'winter' ? this.stamp : null, top: (x, z, k) => Math.max(groundAt(x, z), snowAt(x, z, k)) };
+    return { scene: this.scene, groundAt, stamp: this.season === 'winter' ? this.stamp : null, top: (x, z, k) => Math.max(groundAt(x, z), snowAt(x, z, k)), crust: this.crust };
   }
 
   // Stellen suchen

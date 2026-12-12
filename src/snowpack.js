@@ -17,7 +17,11 @@ export class SnowPack {
       uSD: { value: null }, uSB: { value: null }, uSG: { value: new THREE.Vector2() }, uSO: { value: new THREE.Vector2() },
       uSC: { value: CELL }, uSS: { value: STEP }, uCut: { value: 0 },
       uWd: { value: new THREE.Vector2(1, 0) }, uRip: { value: 0 },
+      uSG2: { value: null }, uCrust: { value: 0 }, uSunD: { value: new THREE.Vector3(0, 1, 0) },
     };
+    // Alterung: Harsch (0..1, global), nasse Oberfläche, Neuschnee über dem Harsch (m)
+    this.crust = 0; this.crustVis = 0; this.wetS = 0; this.overCrust = 1;
+    this.freshFrac = 0; this.dirtMean = 0; this.state = '';
     this.rip = 0;
     this.meanCm = 0; this.maxCm = 0; this.roofCm = 0; this.meltRate = 0;
     this.walker = null; this.nextWalkH = 0.5;
@@ -125,6 +129,9 @@ export class SnowPack {
       this.cornI = Int32Array.from(ci); this.cornD = Int8Array.from(cd); this.corn = new Float32Array(ci.length);
     }
     this.depth = new Float32Array(N);
+    this.nw = new Float32Array(N);       // noch ungesetzter Neuschnee (m)
+    this.dirt = new Float32Array(N);     // Verschmutzung 0..1 (Nadeln, Rinde, Staub)
+    this.crust = this.crustVis = this.wetS = 0; this.overCrust = 1;
     this._roofSides(roofOf, heatedRoof);
     // zum Rand der Detailzone hin auslaufen lassen (3 m), damit keine Stufe zum Fernbereich entsteht
     this.edge = new Float32Array(N);
@@ -141,8 +148,9 @@ export class SnowPack {
     for (let i = 0; i < N; i++) { sb[i * 2] = base[i]; sb[i * 2 + 1] = flag[i]; }
     this.texB = new THREE.DataTexture(sb, W, H, THREE.RGFormat, THREE.FloatType); this.texB.needsUpdate = true;
     this.texD = new THREE.DataTexture(this.depth, W, H, THREE.RedFormat, THREE.FloatType); this.texD.needsUpdate = true;
-    for (const t of [this.texB, this.texD]) { t.magFilter = t.minFilter = THREE.NearestFilter; }
-    Object.assign(this.u, { uSD: { value: this.texD }, uSB: { value: this.texB } });
+    this.texG = new THREE.DataTexture(this.dirt, W, H, THREE.RedFormat, THREE.FloatType); this.texG.needsUpdate = true;
+    for (const t of [this.texB, this.texD, this.texG]) { t.magFilter = t.minFilter = THREE.NearestFilter; }
+    Object.assign(this.u, { uSD: { value: this.texD }, uSB: { value: this.texB }, uSG2: { value: this.texG } });
     this.u.uSG.value.set(W, H); this.u.uSO.value.set(this.x0, this.z0);
 
     // Geometrie: je Feld mit Schnee-Möglichkeit eine Deckfläche + vier Seitenflächen (Höhe im Shader)
@@ -167,8 +175,8 @@ export class SnowPack {
       Object.assign(sh.uniforms, this.u);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D uSD, uSB; uniform vec2 uSG, uSO; uniform float uSC, uSS, uCut;
-          varying float vSnowD; varying vec3 vSnowP; varying float vSnowTop;
+          uniform sampler2D uSD, uSB, uSG2; uniform vec2 uSG, uSO; uniform float uSC, uSS, uCut;
+          varying float vSnowD; varying vec3 vSnowP; varying float vSnowTop; varying float vSnowG;
           float sdep(ivec2 c){ return floor(texelFetch(uSD, c, 0).r / uSS + 0.35) * uSS; }
           bool sOn(vec2 b){ return b.g > 0.5 && !(b.g > 1.5 && uCut > 0.5); }`)
         .replace('#include <beginnormal_vertex>', `
@@ -197,16 +205,36 @@ export class SnowPack {
             objectNormal = vec3(float(dn.x), 0.0, float(dn.y));
           }
           if (sHide) snowP = vec3(0.0, -1e5, 0.0);
-          vSnowD = sd; vSnowP = snowP; vSnowTop = sDir == 4 ? 1.0 : 0.0;`)
+          vSnowD = sd; vSnowP = snowP; vSnowTop = sDir == 4 ? 1.0 : 0.0; vSnowG = texelFetch(uSG2, sc, 0).r;`)
         .replace('#include <begin_vertex>', 'vec3 transformed = snowP;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('normal *= faceDirection;', '')
-        .replace('#include <common>', '#include <common>\nvarying float vSnowD; varying vec3 vSnowP; varying float vSnowTop; uniform vec2 uWd; uniform float uRip;')
+        // Normale nicht nach Blickseite umdrehen (Flächen werden beidseitig gezeichnet, ihre Normale stimmt aber):
+        // ersetzt wird nach dem Chunk, weil die #include-Zeilen hier noch nicht aufgelöst sind
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n          normal = normalize(vNormal);')
+        .replace('#include <common>', `#include <common>
+          varying float vSnowD; varying vec3 vSnowP; varying float vSnowTop; varying float vSnowG;
+          uniform vec2 uWd; uniform float uRip, uCrust; uniform vec3 uSunD;
+          float sHash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           diffuseColor.rgb *= 0.93 + 0.07 * smoothstep(0.0, 0.3, vSnowD);   // dünner Schnee etwas grauer
           // Windgangeln: feine Rippen quer zum Wind auf windgepacktem Schnee
           float wr = dot(vSnowP.xz, uWd) * 11.0 + sin(dot(vSnowP.xz, vec2(-uWd.y, uWd.x)) * 1.9) * 1.6;
-          diffuseColor.rgb *= 1.0 - uRip * vSnowTop * 0.07 * smoothstep(0.2, 0.95, sin(wr));`);
+          diffuseColor.rgb *= 1.0 - uRip * vSnowTop * 0.07 * smoothstep(0.2, 0.95, sin(wr));
+          // Altschnee: grauer, unter Bäumen Nadeln und Rindenstücke als Sprenkel
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.78, 0.76, 0.72), clamp(vSnowG, 0.0, 1.0) * 0.85);
+          if (vSnowTop > 0.5 && sHash(floor(vSnowP.xz * 16.0)) < vSnowG * 0.12) diffuseColor.rgb *= vec3(0.42, 0.36, 0.28);
+          // Harsch: glatter, leicht bläulich
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.95, 0.975, 1.0), uCrust);`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          {
+            // Glitzern: einzelne Kristalle blitzen im Sonnen-/Lampenlicht auf (mehr auf Harsch), dazu Glanz auf Harsch
+            vec3 sV = normalize(cameraPosition - vSnowP), sHv = normalize(sV + uSunD);
+            float sSpec = pow(max(sHv.y, 0.0), 2.5);                     // Kristalle liegen kreuz und quer: aus vielen Richtungen
+            float sTw = sHash(floor(vSnowP.xz * 26.0) + floor(sV.xz * 14.0) * 7.1);
+            float sGl = step(1.0 - (0.005 + 0.016 * uCrust) * (1.0 - clamp(vSnowG * 1.5, 0.0, 0.9)), sTw) * sSpec * vSnowTop;
+            float sSheen = pow(max(sHv.y, 0.0), 70.0) * uCrust * vSnowTop * 0.5;
+            reflectedLight.directDiffuse += reflectedLight.directDiffuse * (sGl * (5.0 + 8.0 * uCrust) + sSheen);
+          }`);
     };
     mat.customProgramCacheKey = () => 'snowpack';
     if (this.mesh) { this.mesh.geometry.dispose(); this.mesh.removeFromParent(); }
@@ -473,7 +501,7 @@ export class SnowPack {
     if (cx < 0 || cz < 0 || cx >= this.W || cz >= this.H) return -Infinity;
     const i = cx + this.W * cz, d = this.depth[i];
     if (this.flag[i] !== 1 || d < 0.04) return -Infinity;
-    return this.base[i] + d * 0.6;
+    return this.base[i] + d * (0.6 + 0.34 * this.crustVis);        // Harsch trägt fast
   }
 
   /** Schneeoberfläche für leichte Tiere (k: Anteil der Tiefe, den sie nicht einsinken), -Infinity ohne Schnee */
@@ -490,7 +518,7 @@ export class SnowPack {
     const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);
     if (cx < 0 || cz < 0 || cx >= this.W || cz >= this.H) return;
     const i = cx + this.W * cz;
-    if (this.flag[i] === 1) { this.depth[i] *= keep; this.texD.needsUpdate = true; }
+    if (this.flag[i] === 1) { this.depth[i] *= keep; if (this.nw[i] > this.depth[i]) this.nw[i] = this.depth[i]; this.texD.needsUpdate = true; }
   }
 
   /**
@@ -517,17 +545,48 @@ export class SnowPack {
       let melted = 0, nm = 0;
       const erode = winter && wx.speed > 7 ? 0.012 * (wx.speed - 7) / 8 * D : 0;
       let moved = 0, wsum = 0;
+      // Alterung: Setzung (Neuschnee verliert in 1–3 Tagen ca. die Hälfte seiner Höhe, mild schneller),
+      // Verschmutzung (Nadeln, Rinde; unter Kronen stärker, Wind schüttelt mehr herunter), Zudecken durch Neuschnee
+      const { nw, dirt } = this;
+      const settleK = 0.035 * (1 + 0.12 * Math.max(0, T + 8)) * D;
+      const shakeN = 1 + 2 * smoothstep(4, 12, wx.speed);
       for (let i = 0; i < N; i++) {
         const fl = flag[i];
         if (!fl) continue;
-        let d = depth[i] + rate * fac[i] * edge[i] * this.icpt[i] - melt;
+        const add = rate * fac[i] * edge[i] * this.icpt[i];
+        let d = depth[i] + add - melt;
+        let n = nw[i] + add;
+        if (n > 0.001) { const st = n * settleK; d -= st * 0.5; n -= st; }
+        if (melt > 0) n -= melt * 4;                                                  // Tauen zerstört die lockere Neuschneestruktur
+        if (add > 0) dirt[i] *= Math.exp(-add / 0.015);                              // 1,5 cm Neuschnee deckt gut zu
+        dirt[i] = Math.min(1, dirt[i] + (0.0006 + 0.014 * (1 - this.icpt[i]) * shakeN) * D + (melt > 0 && depth[i] > 0 ? Math.min(melt, depth[i]) * (0.6 + 2.5 * (1 - this.icpt[i])) : 0));
+        nw[i] = n < 0 ? 0 : n;
         if (fl === 1) { nm++; if (melt > 0) melted += Math.min(melt, depth[i]); }
         const sh = shel[i];
         if (erode && sh < -0.05 && d > 0) { let e = erode * -sh * 3; if (e > d) e = d; d -= e; moved += e; }
         else if (erode && sh > 0.05) wsum += sh;
         const cap = this.cap[i] * edge[i];                                           // Dach ~35 cm, Hauben auf Kanten
         depth[i] = d < 0 ? 0 : d > cap ? cap : d;
+        if (nw[i] > depth[i]) nw[i] = depth[i];
+        if (depth[i] < 0.005) dirt[i] = 0;
       }
+      // Harsch: nasse Oberfläche (Tauen, Sonne, Regen) gefriert bei Frost zu einer Kruste; mildes Wetter weicht sie auf,
+      // Neuschnee deckt sie zu (ab ca. 3 cm nicht mehr zu sehen/zu spüren)
+      {
+        const rainS = c.precip * wx.rainFrac;
+        this.wetS = clamp(this.wetS + melt * 35 + rainS * D * 1.5, 0, 1);
+        if (T < -0.5 && this.wetS > 0) {
+          const f = Math.min(this.wetS, D * 0.6 * smoothstep(-0.5, -4, T));
+          this.wetS -= f; this.crust = clamp(this.crust + f * 1.4, 0, 1);
+          if (f > 0.02) this.overCrust = Math.min(this.overCrust, 0);
+        }
+        if (T > 0.5 || rainS > 0.1) this.crust = clamp(this.crust - D * (0.15 + 0.1 * Math.max(0, T)), 0, 1);
+        this.overCrust += snowfall * 0.045 * D;
+        if (this.meanCm < 1) this.crust = 0;
+        this.crustVis = this.crust * (1 - smoothstep(0.01, 0.03, this.overCrust));
+        this.wetNow = T > 0 && this.wetS > 0.4;
+      }
+      this.texG.needsUpdate = true;
       // Lagerfeuer: Schnee schmilzt in der Nähe (bis ca. 1 m/h direkt am Ring, in 2 m noch einige cm/h), auch Neuschnee bleibt nicht liegen
       if (this.heat > 0.01 && this.heatIdx) {
         const hk = this.heat * 1.5 * D;
@@ -586,6 +645,8 @@ export class SnowPack {
     this._animSlides(Math.min(dt, 0.05));
     if (this._cornDirty || this._cutPrev !== cut) { this._cornWrite(); this._cornDirty = false; this._cutPrev = cut; }
     if (wx.speed > 0.5) this.u.uWd.value.set(wx.wind.x / wx.speed, wx.wind.z / wx.speed);
+    this.u.uCrust.value = this.crustVis;
+    if (this.sunDir) this.u.uSunD.value.copy(this.sunDir);
     this.u.uRip.value = this.rip;
     // Statistik (offene Bodenflächen) und Textur
     this._statT = (this._statT || 0) - dt;
@@ -598,9 +659,16 @@ export class SnowPack {
       }
       this.facMean = fc ? Math.max(0.3, fs / fc) : 1;
       this.meanCm = cnt ? (sum / cnt) * 100 : 0; this.maxCm = mx * 100; this._statT = 0.5;
+      {
+        let ns = 0, ds = 0;
+        for (let i = 0; i < N; i += 7) if (flag[i] === 1) { ns += this.nw[i]; ds += this.dirt[i]; }
+        this.freshFrac = sum > 0 ? ns / sum : 0; this.dirtMean = cnt ? ds / cnt : 0;
+        this.state = this.meanCm < 0.5 ? '' : this.wetNow ? 'Nassschnee' : this.crustVis > 0.4 ? 'Harsch' : this.freshFrac > 0.45 ? 'Pulver'
+          : this.dirtMean > 0.3 ? 'Altschnee' : 'gesetzt';
+      }
       this.roofCm = rc ? (rs / rc) * 100 : 0;
     }
   }
 
-  reset() { if (this.depth) this.depth.fill(0); }
+  reset() { if (this.depth) { this.depth.fill(0); this.nw.fill(0); this.dirt.fill(0); } this.crust = this.crustVis = this.wetS = 0; this.overCrust = 1; }
 }

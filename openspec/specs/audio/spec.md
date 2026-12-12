@@ -25,3 +25,10 @@ Das Audio SHALL synthetisch ein Wolfsheulen, das tiefere Schrecken des Rotwilds 
 #### Scenario: Wolf in der Nacht
 - **WHEN** ein Wolf nachts erscheint
 - **THEN** ist mitunter ein Heulen aus seiner Richtung zu hören
+
+### Requirement: Schritte auf Harsch
+Das Audio SHALL beim Gehen auf Harsch ein härteres, knackendes Schrittgeräusch erzeugen als auf Pulverschnee.
+
+#### Scenario: Zu Fuß über Harsch
+- **WHEN** man zu Fuß über verharschten Schnee geht
+- **THEN** klingen die Schritte hart und knackend

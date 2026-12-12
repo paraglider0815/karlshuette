@@ -7,7 +7,7 @@ import { realDirToScene } from 'geo';
 import { clamp, lerp, smoothstep } from 'voxel';
 
 // cloud: Bewölkung, precip: Niederschlag, fog: Nebel, wind: 0..1, dark: Verdunkelung, bolt: Gewitter,
-// warm: Temperaturabweichung der Wetterlage (°C)
+// warm: Temperaturabweichung der Wetterlage (°C), sea: Nebelmeer im Tal (Inversion)
 export const PRESETS = {
   klar:     { cloud: 0.08, precip: 0, fog: 0, wind: 0.12, dark: 0, bolt: 0, warm: -1.5 },
   wolkig:   { cloud: 0.6, precip: 0, fog: 0.08, wind: 0.32, dark: 0.15, bolt: 0, warm: 0 },
@@ -16,24 +16,32 @@ export const PRESETS = {
   sturm:    { cloud: 0.97, precip: 1, fog: 0.35, wind: 1, dark: 0.5, bolt: 0, warm: 1 },
   gewitter: { cloud: 1, precip: 0.95, fog: 0.15, wind: 0.65, dark: 0.68, bolt: 1, warm: 0 },
   tau:      { cloud: 0.9, precip: 0.5, fog: 0.35, wind: 0.38, dark: 0.3, bolt: 0, warm: 7.5 },   // Tauwetter: milder Regen auf Schnee
+  inversion: { cloud: 0.03, precip: 0, fog: 0, wind: 0.03, dark: 0, bolt: 0, warm: 4 },          // Hochdruck: Nebelmeer im Tal, oben Sonne und mild
 };
+for (const k in PRESETS) PRESETS[k].sea = k === 'inversion' ? 1 : 0;
 export const LABEL = {
   klar: 'klar', wolkig: 'bewölkt', nebel: 'Nebel', sturm: 'Sturm', gewitter: 'Gewitter', tau: 'Tauwetter',
+  inversion: (s) => (s === 'winter' ? 'Inversion' : 'Talnebel'),
   nieder: (s) => (s === 'winter' ? 'Schneefall' : 'Regen'),
 };
 const AUTO = {
-  winter: { klar: 3, wolkig: 3, nieder: 4, nebel: 2, sturm: 1.2, tau: 1.1 },
-  summer: { klar: 5, wolkig: 3, nieder: 2, nebel: 1, gewitter: 1.3, sturm: 0.4 },
+  winter: { klar: 3, wolkig: 3, nieder: 4, nebel: 2, sturm: 1.2, tau: 1.1, inversion: 2 },
+  summer: { klar: 5, wolkig: 3, nieder: 2, nebel: 1, gewitter: 1.3, sturm: 0.4, inversion: 0.8 },
 };
 
 // Hauptwindrichtung: aus WSW (real), umgerechnet in Szenenrichtung
 const [WDX, WDZ] = realDirToScene(0.91, -0.41);
 const WIND_ANGLE = Math.atan2(WDZ, WDX);
+export const WIND_MAIN = [WDX, WDZ];
 
 // gemeinsame Uniforms für alle Voxel-Materialien
 export const WX = {
   uWxT: { value: 0 }, uWxSnow: { value: 0 }, uWxTreeSnow: { value: 0 }, uWxWet: { value: 0 },
   uWxWind: { value: new THREE.Vector2() }, uWxDrift: { value: new THREE.Vector2() },
+  // Raureif: Last 0..1, Hauptwindrichtung (Windseite), Innenräume (bis 3 Quader) ohne Raureif
+  uWxRime: { value: 0 }, uWxWd: { value: new THREE.Vector2(WDX, WDZ).normalize() },
+  uWxInMin: { value: [0, 1, 2].map(() => new THREE.Vector3(1e5, 1e5, 1e5)) },
+  uWxInMax: { value: [0, 1, 2].map(() => new THREE.Vector3(-1e5, -1e5, -1e5)) },
 };
 
 /** Schnee/Nässe/Wind-Biegung in ein Lambert-Material einbauen. sway: null | 'inst' | 'attr' */
@@ -50,7 +58,7 @@ export function weatherize(material, sway = null) {
         #ifdef WX_SWAY_ATTR
           attribute float aBase;
         #endif
-        varying vec3 vWxPos; varying float vWxUp; varying float vWxSky;`)
+        varying vec3 vWxPos; varying float vWxUp; varying float vWxSky; varying vec3 vWxN;`)
       .replace('#include <project_vertex>', `
         vec4 wsPos = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
@@ -79,14 +87,15 @@ export function weatherize(material, sway = null) {
         #ifdef USE_INSTANCING
           wxN = mat3(instanceMatrix) * wxN;
         #endif
-        vWxUp = normalize(mat3(modelMatrix) * wxN).y;
+        vWxN = normalize(mat3(modelMatrix) * wxN); vWxUp = vWxN.y;
         vWxSky = aSky; vWxSnw = aSnw;
         vec4 mvPosition = viewMatrix * wsPos;
         gl_Position = projectionMatrix * mvPosition;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uWxSnow, uWxTreeSnow, uWxWet; uniform vec2 uWxDrift;
-        varying vec3 vWxPos; varying float vWxUp; varying float vWxSky; varying float vWxSnw;
+        uniform float uWxSnow, uWxTreeSnow, uWxWet, uWxRime; uniform vec2 uWxDrift, uWxWd;
+        uniform vec3 uWxInMin[3], uWxInMax[3];
+        varying vec3 vWxPos; varying float vWxUp; varying float vWxSky; varying float vWxSnw; varying vec3 vWxN;
         float wxHash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -110,6 +119,26 @@ export function weatherize(material, sway = null) {
           #endif
           float cov = smoothstep(n * 0.9, n * 0.9 + 0.12, wxS * 1.2) * up;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.985), cov);
+          // Raureif: Eisnadeln wachsen gegen den Wind, Bäume werden weißlich, Innenräume bleiben frei
+          if (uWxRime > 0.002) {
+            bool wxIn = false;
+            for (int k = 0; k < 3; k++) if (all(greaterThan(vWxPos, uWxInMin[k])) && all(lessThan(vWxPos, uWxInMax[k]))) wxIn = true;
+            if (!wxIn) {
+              vec3 wxNn = normalize(vWxN);
+              float wxWw = clamp(-dot(wxNn.xz, uWxWd), 0.0, 1.0);          // Windseite
+              // Nadeln (grün) bereifen rundum, Rinde, Wände und Gelände vor allem auf der Windseite
+              float wxGreen = smoothstep(0.0, 0.02, diffuseColor.g - diffuseColor.r);
+              #if defined(WX_SWAY_INST) || defined(WX_SWAY_ATTR)
+                float wxB = mix(0.15 + 0.75 * wxWw, 0.85 + 0.3 * wxWw, wxGreen), wxMax = mix(0.6, 0.72, wxGreen);
+              #else
+                float wxB = (0.1 + 0.6 * wxWw + 0.1 * max(wxNn.y, 0.0)) * mix(1.0, 0.6, step(0.5, vWxUp)), wxMax = 0.5;
+              #endif
+              vec3 wxC = floor(vWxPos * 6.0);
+              float wxG = wxHash(wxC.xz + wxC.y * vec2(0.37, 1.71));
+              float wxR = smoothstep(wxG * 0.35, wxG * 0.35 + 0.7, uWxRime * wxB);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.885, 0.93), wxR * wxMax);
+            }
+          }
           diffuseColor.rgb *= 1.0 - uWxWet * (0.12 + 0.28 * up);
         }`);
   };
@@ -128,6 +157,8 @@ export class Weather {
     this.dirWander = 0;
     this.snow = 0;                         // dynamische Schneedecke 0..1
     this.treeSnow = 0;                     // Schnee auf den Ästen 0..1
+    this.rime = 0;                         // Raureif 0..1
+    this.rimeShake = 0;                    // wie stark der Wind gerade Raureif abschüttelt (für Eisstaub)
     this.wet = 0;                          // Nässe 0..1
     this.temp = -3;                        // Lufttemperatur °C
     this.rainFrac = 0;                     // Anteil Regen am Niederschlag (Rest Schnee)
@@ -160,6 +191,8 @@ export class Weather {
     }
     if (winter && this.target === 'gewitter') this.target = 'sturm';
     if (!winter && this.target === 'tau') this.target = 'nieder';
+    // Inversion im Sommer: nur Talnebel am Morgen, danach klar
+    if (!winter && this.target === 'inversion' && this.mode === 'auto' && this._hours != null && this._hours > 11) this.target = 'klar';
     // weiche Übergänge (ca. 20 s), Wind etwas schneller
     const P = PRESETS[this.target], c = this.cur;
     for (const k in P) c[k] += (P[k] - c[k]) * Math.min(1, dt * (k === 'wind' ? 0.12 : 0.06));
@@ -179,7 +212,7 @@ export class Weather {
     const sun = smoothstep(-2, 25, sunAlt) * (1 - 0.8 * c.cloud);
     // Temperatur: Jahreszeit + Sonne (klare Nächte kälter) + Wetterlage, folgt träge (ca. 1 Szenenstunde)
     const clear = 1 - c.cloud;
-    const tGoal = (winter ? -3.5 : 11) + (winter ? 5.5 : 10) * sun - (winter ? 3 : 4) * clear * (1 - smoothstep(-6, 6, sunAlt)) + c.warm;
+    const tGoal = (winter ? -3.5 : 11) + (winter ? 5.5 : 10) * sun - (winter ? 3 : 4) * clear * (1 - smoothstep(-6, 6, sunAlt)) + c.warm - (winter ? 0 : 3.5 * c.sea);   // Sommer-Talnebel: kühler Morgen
     if (this._season !== season) { this._season = season; this.temp = tGoal; }
     this.temp += (tGoal - this.temp) * Math.min(1, dh * 0.9);
     // Niederschlag fällt über ca. +1 °C als Regen
@@ -188,6 +221,16 @@ export class Weather {
     // Nässe: Regen macht nass, Tauwetter auch, Sonne/Wind/Frost trocknen
     const rain = c.precip * this.rainFrac + (winter ? 0.25 * smoothstep(0.5, 4, this.temp) : 0);
     this.wet = clamp(this.wet + dh * (rain * 0.4 - (rain < 0.1 ? 0.03 + sun * 0.06 + c.wind * 0.03 + (this.temp < -1 ? 0.05 : 0) : 0)), 0, 1);
+    // Raureif (nur Winter): wächst bei Nebel und Frost (ca. 3 h dichter Nebel: kräftig), in klaren Frostnächten
+    // schwacher Reif; Sonne, Wärme und Regen lassen ihn fallen bzw. tauen, Wind schüttelt ihn ab (Echtzeit)
+    if (winter) {
+      const T = this.temp;
+      const fogGrow = smoothstep(0.35, 0.9, c.fog) * (1 - c.precip) * smoothstep(-0.5, -3, T) * 0.35;   // nur echter Nebel, nicht bei Schneefall
+      const hoar = this.rime < 0.35 ? clear * (1 - smoothstep(-6, -2, sunAlt)) * smoothstep(-1, -5, T) * 0.06 : 0;
+      const loss = (T > 0 ? 0.4 * T + 0.1 : 0) + smoothstep(4, 25, sunAlt) * clear * (c.fog > 0.5 ? 0.05 : 0.3) + c.precip * this.rainFrac * 1.2;
+      this.rimeShake = smoothstep(4, 10, this.speed) * this.rime;
+      this.rime = clamp(this.rime + (fogGrow + hoar - loss) * dh - this.rimeShake * 0.04 * dt * (0.5 + this.gust), 0, 1);
+    } else { this.rime = 0; this.rimeShake = 0; }
 
     // Blitze: Folge kurzer Lichtblitze, Donner mit Verzögerung (Entfernung)
     if (!winter && c.bolt > 0.6 && Math.random() < dt * 0.07 * c.bolt) {
@@ -207,6 +250,7 @@ export class Weather {
     WX.uWxSnow.value = this.snow;
     WX.uWxTreeSnow.value = this.treeSnow;
     WX.uWxWet.value = this.wet;
+    WX.uWxRime.value = this.rime;
     WX.uWxWind.value.set(this.wind.x, this.wind.z);
     WX.uWxDrift.value.copy(this.drift);
     return c;

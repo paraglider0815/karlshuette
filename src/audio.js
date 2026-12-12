@@ -200,6 +200,10 @@ export class Soundscape {
     } else if (kind === 'stepsnow') {           // Schritt im Schnee: Knirschen
       this._noise(d, t, 0.16, 0.7, 'bandpass', rand(900, 1500), 1.2);
       this._noise(d, t + 0.03, 0.12, 0.45, 'lowpass', 400, 0.7, this.brown);
+    } else if (kind === 'stepcrust') {          // Schritt auf Harsch: Kruste bricht hart und knackend
+      this._noise(d, t, 0.05, 0.9, 'highpass', rand(1800, 2600), 0.9);
+      for (let i = 0; i < 3; i++) this._noise(d, t + 0.015 + i * rand(0.012, 0.03), 0.025, 0.6, 'bandpass', rand(2200, 3800), 2.5);
+      this._noise(d, t + 0.04, 0.12, 0.5, 'lowpass', 300, 0.7, this.brown);
     } else if (kind === 'step') {               // Schritt auf Boden/Gras
       this._noise(d, t, 0.09, 0.6, 'lowpass', rand(350, 600), 0.8, this.brown);
       this._noise(d, t, 0.05, 0.2, 'highpass', 3000, 0.7);
