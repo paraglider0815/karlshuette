@@ -141,6 +141,14 @@ export class Icicles {
     this._write();
   }
 
+  /** Dachlawine: Zapfen im Bereich reißen mit ab */
+  breakIn(x0, z0, x1, z1) {
+    for (const c of this.list) {
+      if (c.fall || c.len < 0.03 || c.x < x0 || c.x > x1 || c.z < z0 || c.z > z1) continue;
+      c.fall = { y: c.y, v: -0.5 - Math.random(), len: c.len }; c.len = 0;
+    }
+  }
+
   get stats() {
     const on = this.list.filter((c) => c.len > 0.02);
     return { count: this.list.length, visible: on.length, maxCm: Math.round(Math.max(0, ...on.map((c) => c.len)) * 100), meanCm: Math.round(on.reduce((a, c) => a + c.len, 0) / (on.length || 1) * 100), dripping: this.dripping };

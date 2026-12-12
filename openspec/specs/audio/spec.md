@@ -1,0 +1,20 @@
+# audio Specification
+
+## Purpose
+Synthetische Klangkulisse (Web Audio, keine Dateien).
+
+## Requirements
+
+### Requirement: Klangkulisse
+Das System SHALL nach der ersten Nutzeraktion Wind, Rauschen in den Bäumen, Bach, Lagerfeuer und Vögel je nach Jahres- und Tageszeit erzeugen, nach Entfernung und Bildposition gedämpft und im Stereo verteilt; Schalter „Ton an/aus“.
+
+#### Scenario: Ton an
+- **WHEN** der Ton eingeschaltet wird
+- **THEN** sind Wind und Bach zu hören, das Feuer kommt aus seiner Bildrichtung
+
+### Requirement: Ereignisgeräusche
+Tiere, Eiszapfen, Tropfen, Schritte, Dachlawinen und Donner SHALL eigene Geräusche haben.
+
+#### Scenario: Dachlawine
+- **WHEN** eine Dachlawine abgeht
+- **THEN** rauscht es und der Aufprall klingt dumpf

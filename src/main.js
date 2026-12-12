@@ -44,7 +44,7 @@ const matOpaque = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true 
 const matTreeInst = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'inst');   // Fichten per Instancing, biegen sich
 const matTreeNear = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'attr');   // nahe Bäume (Fußpunkt als Attribut)
 const weather = new Weather();
-const snowpack = new SnowPack();
+const snowpack = new SnowPack(scene);
 const hydro = new Hydro();
 const icicles = new Icicles(scene);
 const wildlife = new Wildlife(scene, matOpaque);
@@ -261,7 +261,7 @@ async function build(season) {
   // Schneedecke mit echter Höhe (nur Winter)
   if (season === 'winter') {
     await step('Schneedecke vorbereiten …');
-    const solids = [{ grid: hut.grid, roof: false }, { grid: hut.roof, roof: true }];
+    const solids = [{ grid: hut.grid, roof: false }, { grid: hut.roof, roof: true, heated: true }];
     for (const b of outb) solids.push({ grid: b.grid, roof: false }, { grid: b.roof, roof: true });
     group.add(snowpack.build({ world: world.grid, trees: world.trees, solids, paths: FOOTPATHS, noSnow: world.bedMask, cover: world.cover }));
     snowpack.setHeatSource(world.firePit[0], world.firePit[2], 2.5);
@@ -503,8 +503,20 @@ function loop() {
   weather.update(state.building ? 0 : dt, state.season, sun.alt, dh);
   snowpack.update(dt, dh, weather, winter, sun.alt, h, state.cut > 0.5);
   weather.snow = winter ? clamp(snowpack.meanCm / 18, 0, 1) : 0;   // Schnee auf Ästen und im Fernbereich
+  // Schnee auf den Ästen: wächst bei Schneefall (Szenenzeit), Wind schüttelt ihn schnell ab (Echtzeit), Sonne/Tauwetter lassen ihn tauen
+  {
+    const fall = winter ? W.precip * (1 - weather.rainFrac) : 0, T = weather.temp;
+    if (state.tsSeason !== state.season) { state.tsSeason = state.season; state.treeSnow = winter ? 0.85 : 0; }   // Winterwelt startet mit verschneiten Bäumen
+    state.shake = winter ? smoothstep(3.5, 11, weather.speed) : 0;
+    let ts = state.treeSnow + fall * 0.3 * dh                                   // ~3 h kräftiger Schneefall: voll
+      - state.shake * 0.07 * dt * (0.3 + state.treeSnow)                          // Sturm: in ca. 15–30 s abgeschüttelt
+      - ((T > 0 ? 0.25 * T : 0) + (T > -5 ? 0.12 * smoothstep(0, 25, sun.alt) * (1 - W.cloud) : 0) + W.precip * weather.rainFrac * 0.6) * dh;
+    state.treeSnow = clamp(ts, 0, 1);
+    weather.treeSnow = state.treeSnow;
+  }
   hydro.update(dt, dh, weather, winter, snowpack.mesh ? snowpack.meltRate : 0);
   const heat = winter ? (inRange(h, 6.5, 10) || inRange(h, 15.5, 23.5) ? 1 : 0.35) : (inRange(h, 7, 9) ? 1 : 0);   // Ofen
+  snowpack.roofHeat = winter ? heat : 0;
   icicles.update(dt, dh, weather, winter, sun.alt, heat, state.cut > 0.5);
   wildlife.precip = W.precip;
   if (!state.building) wildlife.update(dt, elapsed, h, sun.alt, camera.position, state.paused);
@@ -531,6 +543,7 @@ function loop() {
   renderer.toneMappingExposure = lerp(1.45, 1.0, smoothstep(-10, 2, sun.alt));
 
   // Hüttenleben: Licht an, Ofen, Lagerfeuer
+  updateHeadlamp(dt, sun.alt, W, W.precip);
   const lightsOn = sun.alt < 4 && (inRange(h, 15.5, 0.8) || inRange(h, 6.2, 9.5));
   state.glow += ((lightsOn ? 1 : 0) - state.glow) * Math.min(1, dt * 1.5);
   const flick = 0.93 + 0.05 * Math.sin(elapsed * 9.1) + 0.03 * Math.sin(elapsed * 23.7);
@@ -555,7 +568,9 @@ function loop() {
     fx.drift.update(dt, elapsed, orbit.target, pLight, driftD, weather.wind, { offMul: 1.5 });
     fx.rain.update(dt, orbit.target, pLight, W.precip * weather.rainFrac, weather.wind);
     fx.puffs.update(elapsed, pLight, weather.wind);
-    if (winter && weather.boost > 0.5 && weather.speed > 5 && puffSites.length && Math.random() < dt * 3) {
+    // Schneewolken aus den Kronen: je mehr Schnee auf den Ästen und je stärker der Wind, desto öfter
+    const shakeP = state.shake * state.treeSnow;
+    if (winter && shakeP > 0.03 && puffSites.length && Math.random() < dt * (1.5 + 18 * shakeP) * (weather.boost > 0.5 ? 1.5 : 1)) {
       const t = puffSites[Math.floor(Math.random() * puffSites.length)];
       fx.puffs.puff(elapsed, t[0] + (Math.random() - 0.5) * 2, t[1] + t[3] * (0.45 + Math.random() * 0.4), t[2] + (Math.random() - 0.5) * 2);
       if (sound.active && camera.position.distanceTo(_v.set(t[0], t[1], t[2])) < 30 && Math.random() < 0.4) sound.bird('snowplop', 0.12);
@@ -634,6 +649,8 @@ const placeSound = (kind, base, x, y, z) => {
 const WILD_VOL = { fox: 0.5, finch: 0.25, flutter: 0.35, buzzard: 0.9, squirrel: 0.35 };
 wildlife.onSound = (kind, x, y, z) => placeSound(kind, WILD_VOL[kind] ?? 0.6, x, y, z);
 icicles.onBreak = (x, y, z, len) => placeSound('clink', 0.15 + len * 0.8, x, y, z);
+snowpack.onSound = (kind, x, y, z) => placeSound(kind, kind === 'thump' ? 0.9 : 0.7, x, y, z);
+snowpack.onAvalanche = (x0, z0, x1, z1) => icicles.breakIn(x0, z0, x1, z1);
 // Ton: Browser erlauben Audio erst nach einer Nutzeraktion
 const soundBtn = document.getElementById('sound'), soundCta = document.getElementById('soundcta');
 const syncSound = () => {
@@ -689,10 +706,61 @@ walkBtn.addEventListener('click', () => setWalk(!state.walk));
 walker.onExit = () => setWalk(false);
 walker.onStep = (surface, quiet) => sound.animal(surface === 'snow' ? 'stepsnow' : 'step', quiet ? 0.05 : 0.1, 0);
 window.__walk = walker;
+
+// Stirnlampe im Zu-Fuß-Modus: nachts automatisch an, Taste L (bzw. Knopf auf Touch-Geräten) schaltet um.
+// Lichtkegel: hintereinander gestaffelte, weich auslaufende Scheiben (Streulicht in Luft, Dunst und Schneefall) –
+// ein Kegelkörper wäre aus der Ich-Perspektive unsichtbar, weil man genau aus seiner Spitze blickt.
+const headlamp = (() => {
+  const light = new THREE.SpotLight(0xeef2ff, 0, 30, 0.4, 0.6, 1.3);
+  light.castShadow = false;
+  scene.add(light, light.target);
+  const beam = new THREE.Group(), slices = [], ANG = 0.33;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uO: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: 'varying vec2 vU; void main() { vU = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float uO; varying vec2 vU; void main() { float r = length(vU); float a = (1.0 - smoothstep(0.35, 1.0, r)) * uO; gl_FragColor = vec4(vec3(0.86, 0.9, 1.0) * a, a); }',
+  });
+  for (let k = 0; k < 10; k++) {
+    const d = 0.6 + k * k * 0.16 + k * 0.5, r = d * Math.tan(ANG);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2 * r, 2 * r), mat);
+    m.position.z = -d; m.renderOrder = 5; m.frustumCulled = false;
+    beam.add(m); slices.push(m);
+  }
+  beam.visible = false;
+  scene.add(beam);
+  return { light, beam, mat, mode: null, on: false, k: 0 };
+})();
+window.__lamp = headlamp;
+function toggleLamp() { headlamp.mode = !headlamp.on; }
+if (walker.touchUi) {
+  const b = document.createElement('button'); b.id = 'tlamp'; b.textContent = '🔦'; b.title = 'Stirnlampe';
+  b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); toggleLamp(); });
+  walker.touchUi.appendChild(b);
+}
+const _lp = new THREE.Vector3(), _lq = new THREE.Quaternion(), _tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.14);
+function updateHeadlamp(dt, sunAlt, W, precip) {
+  const L = headlamp, want = state.walk && walker.intro < 0 && (L.mode ?? sunAlt < -3);
+  L.on = want;
+  L.k += ((want ? 1 : 0) - L.k) * Math.min(1, dt * 10);
+  const vis = L.k > 0.01;
+  L.light.visible = vis; L.beam.visible = vis;
+  if (!vis) return;
+  // an der Stirn, leicht nach unten geneigt
+  _lq.copy(camera.quaternion).multiply(_tilt);
+  _lp.set(0, 0.06, 0.05).applyQuaternion(camera.quaternion).add(camera.position);
+  L.light.position.copy(_lp);
+  L.light.target.position.set(0, 0, -10).applyQuaternion(_lq).add(_lp);
+  L.light.target.updateMatrixWorld();
+  L.light.intensity = 26 * L.k;
+  L.beam.position.copy(_lp); L.beam.quaternion.copy(_lq);
+  L.mat.uniforms.uO.value = L.k * (0.012 + W.fog * 0.03 + precip * 0.035);
+}
+
 window.__treeLod = () => treeLod && treeLod.counts;
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
   if (e.code === 'KeyF' && !e.repeat) { setWalk(!state.walk); return; }
+  if (e.code === 'KeyL' && state.walk && !e.repeat) { toggleLamp(); return; }
   if (state.walk) return;                       // im Zu-Fuß-Modus gehören die Tasten der Figur
   if (e.code === 'Space') { e.preventDefault(); ui.play.click(); }
   if (e.key === 'n') state.hours = 21;

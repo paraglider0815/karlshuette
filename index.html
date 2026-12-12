@@ -33,6 +33,7 @@ body:not(.touchwalk) #touchui > * { display: none; }
 #tjump { right: 28px; bottom: 34px; width: 78px; height: 78px; }
 #tsneak { right: 120px; bottom: 30px; width: 58px; height: 58px; font-size: 22px; }
 #texit { right: 14px; top: 14px; width: 44px; height: 44px; font-size: 18px; }
+#tlamp { position: absolute; right: 14px; top: 70px; width: 44px; height: 44px; font-size: 18px; border: 2px solid rgba(255,255,255,.4); background: rgba(20,22,28,.45); border-radius: 50%; touch-action: none; }
 #tjump.on, #tsneak.on { background: rgba(232,160,80,.6); }
 body.touchwalk #panel, body.touchwalk #walkhint, body.touchwalk #floppy, body.touchwalk #floppycap, body.touchwalk .help { display: none !important; }
 body.touchwalk.walking #walkhint { display: none; }
@@ -160,7 +161,7 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
 <body>
 <canvas id="c"></canvas>
 <div id="cross"></div>
-<div id="walkhint">Klick ins Bild: Maus fangen · <b>W A S D</b> laufen · Maus umsehen · <b>Leertaste</b> springen · <b>Shift</b> schleichen · <b>Strg</b> / 2× W sprinten · <b>Esc</b> Maus frei · <b>F</b> beenden</div>
+<div id="walkhint">Klick ins Bild: Maus fangen · <b>W A S D</b> laufen · Maus umsehen · <b>Leertaste</b> springen · <b>Shift</b> schleichen · <b>Strg</b> / 2× W sprinten · <b>L</b> Stirnlampe · <b>Esc</b> Maus frei · <b>F</b> beenden</div>
 <div class="title">
   <h1>Karlshütte</h1>
   <p>Holzwald · Bad Rippoldsau-Schapbach · Schwarzwald</p>

@@ -127,10 +127,10 @@ class Buf {
   grow(nv) {
     const cap = Math.max(nv, this.cap * 2);
     const pos = new Float32Array(cap * 3), nor = new Int8Array(cap * 3), col = new Float32Array(cap * 3);
-    const sky = new Uint8Array(cap);
+    const sky = new Uint8Array(cap), snw = new Uint8Array(cap);
     const idx = new Uint32Array(cap * 1.5);
-    if (this.cap) { pos.set(this.pos); nor.set(this.nor); col.set(this.col); idx.set(this.idx); sky.set(this.sky); }
-    Object.assign(this, { pos, nor, col, idx, cap, sky });
+    if (this.cap) { pos.set(this.pos); nor.set(this.nor); col.set(this.col); idx.set(this.idx); sky.set(this.sky); snw.set(this.snw); }
+    Object.assign(this, { pos, nor, col, idx, cap, sky, snw });
   }
   geometry() {
     if (!this.v) return null;
@@ -139,6 +139,8 @@ class Buf {
     g.setAttribute('normal', new THREE.BufferAttribute(this.nor.slice(0, this.v * 3), 3, true));
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, this.v * 3), 3));
     g.setAttribute('aSky', new THREE.BufferAttribute(this.sky.slice(0, this.v), 1, true));   // Himmel über der Fläche (Schnee/Nässe)
+    // Schnee-Voxel: 1..127 auf Nadeln/Laub, 128..254 auf Holz; der Wert ist zugleich die Schwelle, ab der er abgeschüttelt ist
+    g.setAttribute('aSnw', new THREE.BufferAttribute(this.snw.slice(0, this.v), 1, true));
     g.setIndex(new THREE.BufferAttribute(this.idx.slice(0, this.i), 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
@@ -208,6 +210,7 @@ export function meshGrid(grid, { offset = [0, 0, 0], occluders = [] } = {}) {
           const px = x + (n[0] > 0 ? 1 : 0), py = y + (n[1] > 0 ? 1 : 0), pz = z + (n[2] > 0 ? 1 : 0);
           const base = B.v;
           const skyV = f === 2 ? skyOf(x, y, z) : 0;
+          const snwV = k === K.SNOW ? (y > 0 && kind[i - sxz] === K.LEAF ? 1 : 128) + Math.floor(hash3(x, y, z * 3 + 11) * 126) : 0;
           // Wasseroberfläche etwas absenken
           const drop = k === K.WATER && f === 2 ? -0.3 : 0;
           for (let cI = 0; cI < 4; cI++) {
@@ -220,7 +223,7 @@ export function meshGrid(grid, { offset = [0, 0, 0], occluders = [] } = {}) {
             B.nor[p3] = n[0] * 127; B.nor[p3 + 1] = n[1] * 127; B.nor[p3 + 2] = n[2] * 127;
             const l = AO[ao[cI]];
             B.col[p3] = r * l; B.col[p3 + 1] = g * l; B.col[p3 + 2] = b * l;
-            B.sky[B.v] = skyV;
+            B.sky[B.v] = skyV; B.snw[B.v] = snwV;
             B.v++;
           }
           const I = B.idx;

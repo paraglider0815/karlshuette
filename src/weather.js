@@ -32,7 +32,7 @@ const WIND_ANGLE = Math.atan2(WDZ, WDX);
 
 // gemeinsame Uniforms für alle Voxel-Materialien
 export const WX = {
-  uWxT: { value: 0 }, uWxSnow: { value: 0 }, uWxWet: { value: 0 },
+  uWxT: { value: 0 }, uWxSnow: { value: 0 }, uWxTreeSnow: { value: 0 }, uWxWet: { value: 0 },
   uWxWind: { value: new THREE.Vector2() }, uWxDrift: { value: new THREE.Vector2() },
 };
 
@@ -45,7 +45,8 @@ export function weatherize(material, sway = null) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float uWxT; uniform vec2 uWxWind;
-        attribute float aSky;
+        attribute float aSky; attribute float aSnw;
+        varying float vWxSnw;
         #ifdef WX_SWAY_ATTR
           attribute float aBase;
         #endif
@@ -79,20 +80,35 @@ export function weatherize(material, sway = null) {
           wxN = mat3(instanceMatrix) * wxN;
         #endif
         vWxUp = normalize(mat3(modelMatrix) * wxN).y;
-        vWxSky = aSky;
+        vWxSky = aSky; vWxSnw = aSnw;
         vec4 mvPosition = viewMatrix * wsPos;
         gl_Position = projectionMatrix * mvPosition;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uWxSnow, uWxWet; uniform vec2 uWxDrift;
-        varying vec3 vWxPos; varying float vWxUp; varying float vWxSky;
+        uniform float uWxSnow, uWxTreeSnow, uWxWet; uniform vec2 uWxDrift;
+        varying vec3 vWxPos; varying float vWxUp; varying float vWxSky; varying float vWxSnw;
         float wxHash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           float up = smoothstep(0.5, 0.9, vWxUp) * vWxSky;
           vec2 cell = floor(vWxPos.xz * 4.0 + uWxDrift);
           float n = wxHash(cell) * 0.6 + wxHash(floor(cell * 0.25)) * 0.4;   // fleckig, Verwehungen wandern mit dem Wind
-          float cov = smoothstep(n * 0.9, n * 0.9 + 0.12, uWxSnow * 1.2) * up;
+          #if defined(WX_SWAY_INST) || defined(WX_SWAY_ATTR)
+            float wxS = uWxTreeSnow;      // Bäume: eigene Schneelast (Wind schüttelt sie ab)
+            // eingebaute Schnee-Voxel: unter ihrer Schwelle abgeschüttelt -> Nadeln bzw. Rinde
+            float wxV = vWxSnw * 255.0;
+            if (wxV > 0.5) {
+              bool wxLeaf = wxV < 127.5;
+              float wxThr = wxLeaf ? (wxV - 1.0) / 126.0 : (wxV - 128.0) / 126.0;
+              if (wxThr >= uWxTreeSnow) {
+                float wxJ = 0.8 + 0.4 * fract(wxV * 0.618);
+                diffuseColor.rgb = (wxLeaf ? vec3(0.03, 0.065, 0.035) : vec3(0.075, 0.058, 0.045)) * wxJ;
+              }
+            }
+          #else
+            float wxS = uWxSnow;
+          #endif
+          float cov = smoothstep(n * 0.9, n * 0.9 + 0.12, wxS * 1.2) * up;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.985), cov);
           diffuseColor.rgb *= 1.0 - uWxWet * (0.12 + 0.28 * up);
         }`);
@@ -111,6 +127,7 @@ export class Weather {
     this.speed = 0; this.gust = 0; this.boost = 0;
     this.dirWander = 0;
     this.snow = 0;                         // dynamische Schneedecke 0..1
+    this.treeSnow = 0;                     // Schnee auf den Ästen 0..1
     this.wet = 0;                          // Nässe 0..1
     this.temp = -3;                        // Lufttemperatur °C
     this.rainFrac = 0;                     // Anteil Regen am Niederschlag (Rest Schnee)
@@ -188,6 +205,7 @@ export class Weather {
 
     WX.uWxT.value = t;
     WX.uWxSnow.value = this.snow;
+    WX.uWxTreeSnow.value = this.treeSnow;
     WX.uWxWet.value = this.wet;
     WX.uWxWind.value.set(this.wind.x, this.wind.z);
     WX.uWxDrift.value.copy(this.drift);

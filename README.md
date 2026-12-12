@@ -45,6 +45,8 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - **Temperatur und Tauwetter**: Über ca. +1 °C regnet es statt zu schneien, die Schneedecke taut.
   - **Bach mit Pegel**: Regen und Schmelzwasser lassen ihn anschwellen, er wird trüb und tritt über die Ufer; bei Frost friert er zu. Pfützen auf dem Erdweg füllen sich und frieren.
   - **Eiszapfen** an allen Traufen wachsen, tropfen, tauen und brechen ab.
+  - **Dachlawinen**: Liegt viel Schnee auf dem Dach (bis knapp 1 m) und wird es warm, rutscht eine ganze Dachseite ab und bleibt als Wall unter der Traufe liegen.
+  - **Schnee auf den Bäumen** wächst bei Schneefall und wird bei Wind schnell abgeschüttelt, mit stäubenden Schneewolken.
 - **Wild**: Rehe kommen in der Dämmerung zum Äsen auf die Lichtung, nachts schnürt ein Fuchs vorbei und springt im Schnee nach Mäusen. Tagsüber landen ab und zu Gimpel oder Buchfinken, ein Eichhörnchen wechselt den Baum, und ein Mäusebussard kreist über der Lichtung. Kommt man zu nah, flüchten sie. Im Schnee bleiben Spuren.
 - **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Farne, Brombeere, Weidenröschen, Totholz.
 - **Klangkulisse** (Web Audio, ohne Audiodateien): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
@@ -67,7 +69,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 | Mittag / Nacht | `t` / `n` |
 | Zu Fuß an/aus | Knopf „Zu Fuß“ oder `F` |
 
-**Zu Fuß** (Steuerung wie Minecraft): Nach einem Anflug über die Lichtung steht man vor der Hütte. Klick ins Bild fängt die Maus, `W A S D` laufen, Maus umsehen, `Leertaste` springen, `Shift` schleichen, `Strg` oder zweimal `W` sprinten, `Esc` gibt die Maus frei. Im Schnee bleiben Fußspuren. Auf Tablet und Smartphone: links ein Joystick zum Laufen (ganz nach vorn = sprinten), rechts wischen zum Umsehen, Knöpfe zum Springen und Schleichen, ✕ zum Beenden.
+**Zu Fuß** (Steuerung wie Minecraft): Nach einem Anflug über die Lichtung steht man vor der Hütte. Klick ins Bild fängt die Maus, `W A S D` laufen, Maus umsehen, `Leertaste` springen, `Shift` schleichen, `Strg` oder zweimal `W` sprinten, `Esc` gibt die Maus frei, `L` schaltet die Stirnlampe (nachts automatisch an). Im Schnee bleiben Fußspuren. Auf Tablet und Smartphone: links ein Joystick zum Laufen (ganz nach vorn = sprinten), rechts wischen zum Umsehen, Knöpfe zum Springen und Schleichen, 🔦 für die Stirnlampe, ✕ zum Beenden.
 
 Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
@@ -137,6 +139,7 @@ flowchart LR
 | `src/water.js` | Bachpegel, Eis und Pfützen aus Regen und Schmelzwasser |
 | `src/icicles.js` | Eiszapfen an den Traufen: Wachstum, Tropfen, Abbrechen |
 | `src/wildlife.js` | Rehe, Fuchs, Gimpel/Buchfinken, Eichhörnchen, Bussard: Voxelmodelle, Gangarten, Verhalten, Spuren |
+| `openspec/specs/` | Anforderungen als OpenSpec-Spezifikationen (`openspec list --specs`) |
 | `src/walk.js` | Zu-Fuß-Modus: Anflug, Steuerung wie Minecraft, Kollision mit den Voxelgittern |
 | `src/audio.js` | prozedurale Klangkulisse mit Web Audio |
 | `src/main.js` | Renderer, Licht, Kamera (Orbit, Anflug, Kamerafahrt), Hüttenleben, UI |

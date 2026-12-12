@@ -221,6 +221,16 @@ export class Soundscape {
     } else if (kind === 'squirrel') {          // Eichhörnchen keckert "tuk-tuk-tuk"
       const n = 5 + Math.floor(rand(0, 6));
       for (let i = 0; i < n; i++) this._noise(d, t + i * rand(0.08, 0.12), 0.035, 0.55, 'bandpass', rand(2200, 3000), 3);
+    } else if (kind === 'roofslide') {         // Dachlawine: Rauschen, das anschwillt
+      const s = ctx.createBufferSource(); s.buffer = this.brown;
+      const lp = this._filt('lowpass', 420, 0.7), g = this._gain(0);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.9, t + 0.7); g.gain.setTargetAtTime(0, t + 1.3, 0.35);
+      s.connect(lp).connect(g).connect(d); s.start(t, rand(0, 2), 3);
+      this._noise(d, t + 0.2, 1.2, 0.18, 'bandpass', 1400, 0.8);
+    } else if (kind === 'thump') {             // schwerer Schnee schlägt auf: dumpfer Schlag
+      this._noise(d, t, 0.6, 1, 'lowpass', 160, 0.8, this.brown);
+      this._tone(d, t, 70, 38, 0.4, 0.8, 'sine');
+      this._noise(d, t + 0.05, 0.35, 0.25, 'lowpass', 600, 0.7, this.brown);
     } else if (kind === 'drip') {               // Tropfen
       const f = rand(1500, 2600);
       this._tone(d, t, f, f * 1.6, 0.05, 0.25, 'sine');

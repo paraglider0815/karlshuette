@@ -21,6 +21,11 @@ export class SnowPack {
     this.rip = 0;
     this.meanCm = 0; this.maxCm = 0; this.roofCm = 0; this.meltRate = 0;
     this.walker = null; this.nextWalkH = 0.5;
+    this.roofHeat = 0;            // Ofenwärme 0..1 (taut das Hüttendach von unten)
+    this.onSound = null;          // (kind, x, y, z)
+    this.onAvalanche = null;      // (x0, z0, x1, z1) Bereich unter der Traufe (Eiszapfen brechen ab)
+    this.slides = [];             // laufende Dachlawinen
+    this.avLog = [];
   }
 
   /**
@@ -46,7 +51,9 @@ export class SnowPack {
         }
       }
     // Hütte, Dach, Nebengebäude (feineres Raster): höchste Oberseite je 25-cm-Feld
-    for (const { grid: G, roof } of solids) {
+    const roofOf = new Int8Array(N).fill(-1), heatedRoof = [];
+    for (const [si, { grid: G, roof, heated }] of solids.entries()) {
+      heatedRoof[si] = !!heated;
       const gs = G.nx * G.nz;
       for (let iz = 0; iz < G.nz; iz++)
         for (let ix = 0; ix < G.nx; ix++) {
@@ -57,7 +64,7 @@ export class SnowPack {
           const cx = Math.floor((wx - this.x0) / CELL), cz = Math.floor((wz - this.z0) / CELL);
           if (cx < 0 || cz < 0 || cx >= W || cz >= H) continue;
           const i = cx + W * cz, wy = G.oy + (top + 1) * G.size;
-          if (wy > base[i] + 0.01) { base[i] = wy; flag[i] = roof ? 2 : 1; }
+          if (wy > base[i] + 0.01) { base[i] = wy; flag[i] = roof ? 2 : 1; roofOf[i] = roof ? si : -1; }
         }
     }
     // Unter Baumkronen fängt die Krone einen Großteil des Schnees ab (am Stamm fast alles, fleckig nach außen);
@@ -101,7 +108,7 @@ export class SnowPack {
         }
       }
       for (let i = 0; i < N; i++) {
-        const c = flag[i] === 2 ? 0.35 : 1.6;
+        const c = flag[i] === 2 ? 0.95 : 1.6;                          // Dach: bis knapp 1 m, dann rutscht es (Dachlawine)
         this.cap[i] = dist[i] >= 0 ? Math.min(c, 0.12 + 0.2 * dist[i]) : c;
       }
       // Wechten: Kanten mit Absturz (Dachtraufe, Tisch, Bank, Steine) in alle vier Richtungen
@@ -118,6 +125,7 @@ export class SnowPack {
       this.cornI = Int32Array.from(ci); this.cornD = Int8Array.from(cd); this.corn = new Float32Array(ci.length);
     }
     this.depth = new Float32Array(N);
+    this._roofSides(roofOf, heatedRoof);
     // zum Rand der Detailzone hin auslaufen lassen (3 m), damit keine Stufe zum Fernbereich entsteht
     this.edge = new Float32Array(N);
     for (let iz = 0; iz < H; iz++) for (let ix = 0; ix < W; ix++) {
@@ -327,6 +335,138 @@ export class SnowPack {
     this.heat = 0;
   }
 
+  /** Dachflächen nach Dach und Gefällerichtung gruppieren (je Dach bis zu vier Seiten) */
+  _roofSides(roofOf, heatedRoof) {
+    const { W, N, base, flag } = this, groups = new Map();
+    this.side = new Int16Array(N).fill(-1);
+    const roofBase = (i, r) => (i >= 0 && i < N && flag[i] === 2 && roofOf[i] === r ? base[i] : null);
+    for (let i = 0; i < N; i++) {
+      if (flag[i] !== 2) continue;
+      const r = roofOf[i], ix = i % W, b = base[i];
+      const xp = ix < W - 1 ? roofBase(i + 1, r) : null, xm = ix > 0 ? roofBase(i - 1, r) : null;
+      const zp = roofBase(i + W, r), zm = roofBase(i - W, r);
+      // Gefälle (nach unten): Differenzen zu den Nachbarn auf demselben Dach
+      const gx = (xp ?? b) - (xm ?? b), gz = (zp ?? b) - (zm ?? b);
+      if (Math.abs(gx) < 0.02 && Math.abs(gz) < 0.02) continue;          // First/flach: bleibt liegen
+      const d = Math.abs(gx) > Math.abs(gz) ? (gx > 0 ? 1 : 0) : (gz > 0 ? 3 : 2);   // DIRS-Index bergab
+      const key = r * 4 + d;
+      if (!groups.has(key)) groups.set(key, { roof: r, dir: d, heated: heatedRoof[r], cells: [], cool: 0.5 });
+      groups.get(key).cells.push(i);
+      this.side[i] = key;
+    }
+    this.roofGroups = [...groups.values()].filter((g) => g.cells.length >= 6);
+    for (const g of this.roofGroups) {
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (const i of g.cells) { const x = this.x0 + ((i % W) + 0.5) * CELL, z = this.z0 + (Math.floor(i / W) + 0.5) * CELL; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      g.box = [x0, z0, x1, z1];
+    }
+    // Lawinen-Schnee: ein Block je 25-cm-Feld
+    if (!this.slideMesh) {
+      const geo = new THREE.BoxGeometry(CELL * 0.98, 1, CELL * 0.98);
+      geo.translate(0, 0.5, 0);
+      this.slideMesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xeef2f8, roughness: 0.95 }), 3000);
+      this.slideMesh.castShadow = true; this.slideMesh.receiveShadow = true;
+      this.slideMesh.frustumCulled = false; this.slideMesh.count = 0;
+      this.scene.add(this.slideMesh);
+    }
+    this.slides = [];
+  }
+
+  /** Dachlawine auf einer Dachseite auslösen (g: Eintrag aus roofGroups oder Index) */
+  avalanche(g) {
+    if (typeof g === 'number') g = this.roofGroups[g];
+    if (!g) return false;
+    const { W, depth, base } = this, [dx, dz] = DIRS[g.dir];
+    const blocks = [];
+    // Abstand zur Traufe (in Gefällerichtung) für die Reihenfolge: unten geht es zuerst los
+    let lo = Infinity;
+    for (const i of g.cells) { const p = (i % W) * dx + Math.floor(i / W) * dz; if (p < lo) lo = p; }
+    let hi = -Infinity;
+    for (const i of g.cells) { const p = (i % W) * dx + Math.floor(i / W) * dz; if (p > hi) hi = p; }
+    for (const i of g.cells) {
+      const d = depth[i];
+      if (d < 0.08) continue;
+      const keep = Math.min(0.03, d * 0.15), h = d - keep;
+      depth[i] = keep;
+      const x = this.x0 + ((i % W) + 0.5) * CELL, z = this.z0 + (Math.floor(i / W) + 0.5) * CELL;
+      const row = hi - ((i % W) * dx + Math.floor(i / W) * dz);       // 0 an der Traufe
+      blocks.push({ x, z, y: base[i], h, vx: 0, vz: 0, vy: 0, roof: true, wait: row * 0.035 + Math.random() * 0.12, rx: 0, rz: 0, wr: 0, done: false });
+    }
+    if (!blocks.length) return false;
+    this.texD.needsUpdate = true; this._cornDirty = true;
+    const [x0, z0, x1, z1] = g.box, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    this.slides.push({ g, blocks, dx, dz, t: 0, thump: false });
+    if (this.onSound) this.onSound('roofslide', cx, base[g.cells[0]], cz);
+    if (this.onAvalanche) this.onAvalanche(Math.min(x0, x0 + dx * 1.2) - 0.4, Math.min(z0, z0 + dz * 1.2) - 0.4, Math.max(x1, x1 + dx * 1.2) + 0.4, Math.max(z1, z1 + dz * 1.2) + 0.4);
+    this.avLog.push(`Dach ${g.roof} Seite ${g.dir}: ${blocks.length} Felder, Ø ${(blocks.reduce((a, b) => a + b.h, 0) / blocks.length * 100).toFixed(0)} cm`);
+    g.cool = 1.5 + Math.random() * 2;
+    return true;
+  }
+
+  /** Echtzeit: Lawinenblöcke rutschen über das Dach, fallen über die Traufe und bleiben als Wall liegen */
+  _animSlides(dt) {
+    if (!this.slides.length) { if (this.slideMesh && this.slideMesh.count) this.slideMesh.count = 0; return; }
+    const { W, H, N, base, flag, depth } = this, m = this._m || (this._m = new THREE.Matrix4()), q = this._q || (this._q = new THREE.Quaternion()), e = this._e || (this._e = new THREE.Euler());
+    const p = this._p || (this._p = new THREE.Vector3()), sc = this._s || (this._s = new THREE.Vector3());
+    const cellAt = (x, z) => { const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL); return cx < 0 || cz < 0 || cx >= W || cz >= H ? -1 : cx + W * cz; };
+    let n = 0, changed = false;
+    const cut = this.u.uCut.value > 0.5;
+    for (const S of this.slides) {
+      S.t += dt;
+      let alive = 0;
+      for (const b of S.blocks) {
+        if (b.done) continue;
+        alive++;
+        if (b.wait > 0) { b.wait -= dt; }
+        else if (b.roof) {
+          // auf dem Dach: beschleunigt hangabwärts, folgt der Dachfläche
+          const a = 3.2;
+          b.vx += S.dx * a * dt; b.vz += S.dz * a * dt;
+          const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt, j = cellAt(nx, nz);
+          if (j >= 0 && flag[j] === 2 && this.side[j] === this.side[cellAt(b.x, b.z)]) { const ny = base[j]; b.vy = (ny - b.y) / Math.max(dt, 1e-3); b.y = ny; }
+          else { b.roof = false; b.vy = Math.min(b.vy, -0.5); b.wr = (Math.random() - 0.3) * 4; }   // über die Traufe
+          b.x = nx; b.z = nz;
+        } else {
+          b.vy -= 9.81 * dt; b.vx *= 1 - 0.4 * dt; b.vz *= 1 - 0.4 * dt;
+          b.x += b.vx * dt; b.z += b.vz * dt; b.y += b.vy * dt;
+          b.rx += b.wr * dt * S.dz; b.rz -= b.wr * dt * S.dx;
+          const j = cellAt(b.x, b.z);
+          const floor = j < 0 ? -1e3 : base[j] + (flag[j] === 1 ? depth[j] : 0);
+          if (j < 0 || b.y <= floor) {
+            b.done = true; alive--;
+            if (j >= 0) this._deposit(j, b.h * 1.1);                 // Lawinenschnee ist dichter gepackt, türmt sich aber locker
+            changed = true;
+            if (!S.thump && this.onSound) { S.thump = true; this.onSound('thump', b.x, b.y, b.z); }
+            continue;
+          }
+        }
+        if (cut || n >= this.slideMesh.instanceMatrix.count) continue;
+        e.set(b.rx, 0, b.rz); q.setFromEuler(e);
+        p.set(b.x, b.y, b.z); sc.set(1, Math.max(0.03, b.h), 1);
+        m.compose(p, q, sc);
+        this.slideMesh.setMatrixAt(n++, m);
+      }
+      S.alive = alive;
+    }
+    this.slides = this.slides.filter((S) => S.alive > 0);
+    this.slideMesh.count = n;
+    this.slideMesh.instanceMatrix.needsUpdate = true;
+    if (changed) { this.texD.needsUpdate = true; this._relax(); }
+  }
+
+  /** Schnee am Landepunkt ablegen (etwas verteilt) */
+  _deposit(j, h) {
+    const { W, N, flag, depth } = this;
+    const nb = [[0, 0.5], [1, 0.125], [-1, 0.125], [W, 0.125], [-W, 0.125]];
+    let rest = 0;
+    for (const [o, w] of nb) {
+      const k = j + o;
+      if (k < 0 || k >= N || flag[k] !== 1) { rest += h * w; continue; }
+      depth[k] = Math.min(1.6, depth[k] + h * w);
+    }
+    if (rest > 0 && flag[j] === 1) depth[j] = Math.min(1.6, depth[j] + rest);
+  }
+
   /** Oberfläche zum Darauftreten (man sinkt etwa 40 % ein), -Infinity ohne Schnee */
   topAt(x, z) {
     const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);
@@ -392,6 +532,22 @@ export class SnowPack {
       // (ca. 40°), Wehen laufen deshalb als Hang aus statt als senkrechte Wand
       this._relax();
       this._cornices(D, snowfall, wx, sun);
+      // Dach: geheiztes Hüttendach taut von unten; Dachlawinen bei Last und Wärme
+      if (this.roofGroups) {
+        const rain = c.precip * wx.rainFrac;
+        for (const g of this.roofGroups) {
+          if (g.heated && this.roofHeat > 0) { const hm = this.roofHeat * 0.004 * D; for (const i of g.cells) { const d = depth[i] - hm; depth[i] = d > 0 ? d : 0; } }
+          g.cool -= D;
+          if (!winter || g.cool > 0 || this.slides.some((S) => S.g === g)) continue;
+          let sum = 0; for (const i of g.cells) sum += depth[i];
+          const md = sum / g.cells.length;
+          g.md = md;
+          if (md < 0.2) continue;
+          const warm = (T > -1 ? 1 + Math.max(0, T) * 0.5 : 0) + (T > -6 ? sun * 0.8 : 0) + (g.heated ? this.roofHeat * 0.7 : 0) + rain * 1.5;
+          const p = 0.2 * smoothstep(0.2, 0.7, md) * warm + (md > 0.8 ? 0.4 : 0);   // je Szenenstunde
+          if (Math.random() < p * D) this.avalanche(g);
+        }
+      }
       // Windgangeln: entstehen bei Wind auf liegendem Schnee, frischer Schnee deckt sie zu
       this.rip = clamp(this.rip + D * (smoothstep(5, 12, wx.speed) * 0.6 - snowfall * 0.8 * (1 - smoothstep(5, 12, wx.speed))), 0, 1);
       this.texD.needsUpdate = true;
@@ -418,6 +574,7 @@ export class SnowPack {
       }
       if (w.s >= len) { w.seg++; w.s = 0; w.step = 0; if (w.seg >= w.pts.length - 1) this.walker = null; }
     }
+    this._animSlides(Math.min(dt, 0.05));
     if (this._cornDirty || this._cutPrev !== cut) { this._cornWrite(); this._cornDirty = false; this._cutPrev = cut; }
     if (wx.speed > 0.5) this.u.uWd.value.set(wx.wind.x / wx.speed, wx.wind.z / wx.speed);
     this.u.uRip.value = this.rip;
