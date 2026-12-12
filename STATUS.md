@@ -7,7 +7,7 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 - **Entwicklung:** `python3 -m http.server 8777` im Projektordner, dann http://127.0.0.1:8777/
 - Nach Änderungen an `src/` die Einzeldatei neu bauen: `python3 build.py`
 - Projektbeschreibung mit Screenshots: `README.md` (Bilder in `docs/img/`, erzeugt mit Headless-Chrome und `?hideui`)
-- URL-Parameter zum Testen: `?t=19.5` (Uhrzeit), `&season=summer`, `&pause`, `&notour`, `&nointro`, `&view=theta,phi,radius`, `&target=x,y,z`, `&inside`, `&hideui`, `&weather=…`, `&wild=reh,fuchs`
+- URL-Parameter zum Testen: `?t=19.5` (Uhrzeit), `&season=summer`, `&pause`, `&notour`, `&nointro`, `&view=theta,phi,radius`, `&target=x,y,z`, `&inside`, `&hideui`, `&weather=…`, `&wild=reh,fuchs`, `&walk`
 - Beim Aufruf: Anflug aus 90 m Entfernung, 24 s lang gleichmäßig heranzoomen, dann nahtlos in die Kamerafahrt (Konstanten `INTRO_*` in `src/main.js`). Maus/Touch bricht den Anflug ab.
 
 ## Diskette „Bilder Karlshütte 12_2026“ (Foto-Download)
@@ -18,7 +18,7 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 
 ## Aufbau
 - `src/hut.js` – Hütte, Voxel 12,5 cm (Giebel, Fenster, Tür, Schilder, Kamin, Tonnen; Rückseite 2 Fenster; Dach mit Schneefang und 2 PV-Modulen zur Böschung, keine Dachfenster)
-- `src/world.js` – Umgebung nach echten Geodaten: Gelände aus EU-DEM, Wege/Bäche/Felsen/Gebäude aus OSM, Lichtung nach Satellitenbild; Detailwelt 25 cm, Fernbereich 1 m (±180 m), Horizont 6 m (±720 m), Baumvarianten für Instancing
+- `src/world.js` – Umgebung nach echten Geodaten: Gelände aus EU-DEM, Wege/Bäche/Felsen/Gebäude aus OSM, Lichtung nach Satellitenbild; Detailwelt 25 cm, Ring 0,5 m (32 m breit), Fernbereich 1 m (±180 m), Horizont 6 m (±720 m), Baumvarianten für Instancing
 - `src/outbuildings.js` – Holzschopf und Klohäuschen (Tür zur Böschung) im Feinraster (12,5 cm) mit Innenraum, Dach jeweils als eigenes Gitter (wird mit dem Hüttendach ausgeblendet). Schopf: Bretterboden, Brennholz links/hinten, Mittelpfosten, Hackklotz, Regal mit Pfanne, Grillrost, Schaufeln, Bügelsäge, Karton mit Anfeuerholz, Luftspalten, ein Türflügel offen. Klo: Sitzbank mit runder Klappe und hochgeklapptem Holzsitz, Rundholz mit roten Haken und Klopapier, A-Streben, Fenster oben, Gießkanne, Besen, Laterne
 - `src/geo.js` + `src/geodata.js` (generiert) – Drehung real→Szene (Türseite = NNO), Höhenabfrage, Linien-Index
 - `tools/fetch_dem.py` (→ `geo/dem.json`, OpenTopoData EU-DEM) und `tools/make_geodata.py` (`geo/osm.xml` + DEM → `src/geodata.js`)
@@ -31,6 +31,8 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 - **Wechten** (`snowpack._cornices`): an Kanten mit Absturz (Dachtraufe/Ortgang, Tisch, Bänke, Steine) wächst im Lee bei Schneefall oder Schneetreiben ein Überhang (Platte + hängende Lippe, bis ca. 0,6 m), taut bei Wärme/Sonne, bricht ab und fällt nach unten. **Verwehungen** reichen bis ca. 7 m hinter Hindernisse; **Windgangeln** (feine Rippen quer zum Wind) auf windgepacktem Schnee, frischer Schnee deckt sie zu
 - **Schneeabfang unter Bäumen** (`world.cover`, `snowpack.icpt`): Kronen von Fichte/Tanne fangen am Stamm fast allen Schnee ab, nach außen fleckig weniger (kahle Laubbäume ca. 30 %); Boden darunter zeigt Moos, Nadelstreu, dürres Gras; der Baumtrichter bleibt beim Abrutschen erhalten. Bei wenig Neuschnee bleibt unter der Krone ein grüner Ring frei, bei viel Schnee nur am Stamm
 - **Kronenansatz**: ältere Fichten/Tannen unten kahl (Krone ab 35–60 % der Höhe, darunter Aststummel mit Bartflechten), ca. 12 % bis fast zum Boden beastet, Jungbäume bis 8 m bis unten benadelt
+- **Auflösung nach Entfernung**: Baum-Detailstufen (0,5 / 1 / 2 m) richten sich nach der Entfernung **zur Kamera** (bis 65 m / 140 m, Sichtfeld berücksichtigt, 4 m Spielraum gegen Springen), alle 0,5 s neu verteilt (`updateTreeLod`, Konsole `__treeLod()`). **50-cm-Ring** (`buildMid`, `MID`) 32 m breit um die Detailwelt, Voxel 50 cm breit und 25 cm hoch (Halbstufen, `VoxelGrid.sy`), damit die Geländestufen so fein sind wie in der Detailwelt: Gelände, Wege, Bäche, Felsen, im Sommer Grasbüschel; Fernbereich (1 m) beginnt dahinter. Zu Fuß kann man bis in den Ring laufen
+- **Zu Fuß** (`src/walk.js`, Knopf „Zu Fuß“, Taste F, `?walk`): Anflug über die Lichtung (9 s), dann Ich-Perspektive vor der Türseite. Steuerung wie Minecraft: WASD/Pfeile, Maus (Pointer Lock, Klick ins Bild), Leertaste springen (ca. 1,1 m), Shift schleichen (nicht über Kanten), Strg/2× W sprinten, Esc Maus frei, F beenden; Fadenkreuz, Sichtfeld 70°. Kollision mit Gelände, Hütte, Schopf, Klo, Tisch, Steinen, Stämmen (Voxelgitter + Zylinder für Instanz-Bäume); Zweige, Farn, Gras durchlässig; Stufen bis 0,55 m automatisch; Grenze am Außenrand des 50-cm-Rings. Im Schnee sinkt man ca. 40 % ein, Fußspuren, Schrittgeräusche (Knirschen im Schnee). Hütte ist zu (Tür geschlossen), der Schopf offen. **Touch (Tablet/Smartphone)**: Joystick links (erscheint unter dem Daumen, bis zum Rand nach vorn = sprinten), rechts wischen zum Umsehen, Knöpfe Springen (halten), Schleichen (umschalten), ✕ beenden; Panel wird ausgeblendet. Konsole `__walk.status`
 - **Temperatur** (`weather.temp`): Jahreszeit + Sonne + Wetterlage, klare Nächte kälter; über ca. +1 °C fällt Regen statt Schnee (`rainFrac`). Neue Wetterlage **Tauwetter** (`tau`, Knopf „Tau“ im Winter): mild, Regen auf Schnee
 - `src/water.js` – **Bach mit veränderlichem Pegel**: Regen und Schmelzwasser (`snowpack.meltRate`) füllen einen Speicher, der mit ca. 3 Szenenstunden abfließt; der Bach steigt, trübt sich braun, schäumt und tritt über die flachen Ufer. Eis wächst bei Frost und taut/bricht bei Hochwasser auf. **Pfützen** auf dem Erdweg (vor allem in den Fahrspuren) füllen sich mit der Nässe und frieren bei Frost. Wasserflächen als Feldliste aus `buildWorld` (`world.water`), Pegel im Shader. Konsole `__hydro`
 - `src/icicles.js` – **Eiszapfen** an allen Traufen (Hütte, Schopf, Klo; automatisch aus den Dachgittern bestimmt): wachsen, wenn Dachschnee durch Sonne oder Ofenwärme (nur Hütte) schmilzt und an der Traufe gefriert; tropfen, tauen über 0 °C, brechen bei Tauwetter/Sturm ab, fallen und klirren. Konsole `__ice.stats`
@@ -52,7 +54,7 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 - Lage von Feuerstelle, Picknickgarnitur, Holzpolter und Graben nach Fotos geschätzt (nicht in OSM)
 - Mondphasen; weitere Tiere (Eichhörnchen, Kolkraben im Flug)
 - Klang: synthetische Web-Audio-Klänge evtl. durch echte, frei lizenzierte Aufnahmen ersetzen/ergänzen (z. B. xeno-canto; Lizenz + Quellenangabe, Dateigröße beachten)
-- Auflösung nach Kameraentfernung: zuerst Baum-LOD nach Kamera statt Hütte, dann fester 50-cm-Zwischenring; volle Kachel-LOD nur bei deutlich größerer Szene
+- Auflösung nach Kameraentfernung: Baum-LOD nach Kamera und 50-cm-Ring umgesetzt; volle Kachel-LOD nur bei deutlich größerer Szene
 
 ## Versionierung
 - GitHub (privat): https://github.com/paraglider0815/karlshuette – ohne `dist/` und `backup/` (Foto-ZIP bleibt lokal)

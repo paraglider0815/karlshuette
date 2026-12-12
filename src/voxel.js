@@ -68,8 +68,9 @@ export const vary = (hex, amt, r) => shade(hex, 1 + (r * 2 - 1) * amt);
 
 // ---------- Gitter ----------
 export class VoxelGrid {
-  constructor({ nx, ny, nz, size, ox, oy, oz }) {
-    Object.assign(this, { nx, ny, nz, size, ox, oy, oz });
+  /** size: Kantenlänge waagrecht; sy (optional): Höhe eines Voxels, z. B. halb so hoch wie breit ("Halbstufen") */
+  constructor({ nx, ny, nz, size, sy = size, ox, oy, oz }) {
+    Object.assign(this, { nx, ny, nz, size, sy, ox, oy, oz });
     this.sxz = nx * nz;
     this.kind = new Uint8Array(nx * ny * nz);
     this.col = new Uint32Array(nx * ny * nz);
@@ -91,10 +92,10 @@ export class VoxelGrid {
   }
   // Welt (Meter) <-> Voxelindex
   vx(w) { return Math.floor((w - this.ox) / this.size); }
-  vy(w) { return Math.floor((w - this.oy) / this.size); }
+  vy(w) { return Math.floor((w - this.oy) / this.sy); }
   vz(w) { return Math.floor((w - this.oz) / this.size); }
   wx(i) { return this.ox + i * this.size; }
-  wy(i) { return this.oy + i * this.size; }
+  wy(i) { return this.oy + i * this.sy; }
   wz(i) { return this.oz + i * this.size; }
   // Quader in Voxelindizes (inklusive), Farbe als Zahl oder Funktion (x,y,z)=>hex
   box(x0, y0, z0, x1, y1, z1, k, c) {
@@ -150,7 +151,7 @@ class Buf {
  * Unterhalb des Gitters gilt alles als gefüllt; Seiten/oben als leer.
  */
 export function meshGrid(grid, { offset = [0, 0, 0], occluders = [] } = {}) {
-  const { nx, ny, nz, size, kind, col } = grid;
+  const { nx, ny, nz, size, sy, kind, col } = grid;
   const ox = grid.ox + offset[0], oy = grid.oy + offset[1], oz = grid.oz + offset[2];
   const sxz = nx * nz;
   // Himmelssicht einer Oberseite: 255 frei, 120 unter Laub/Nadeln, 0 unter festem Material
@@ -214,7 +215,7 @@ export function meshGrid(grid, { offset = [0, 0, 0], occluders = [] } = {}) {
             const bb = cI >= 2 ? 1 : 0;
             const p3 = B.v * 3;
             B.pos[p3] = ox + (px + u[0] * a + v[0] * bb) * size;
-            B.pos[p3 + 1] = oy + (py + u[1] * a + v[1] * bb + drop) * size;
+            B.pos[p3 + 1] = oy + (py + u[1] * a + v[1] * bb + drop) * sy;
             B.pos[p3 + 2] = oz + (pz + u[2] * a + v[2] * bb) * size;
             B.nor[p3] = n[0] * 127; B.nor[p3 + 1] = n[1] * 127; B.nor[p3 + 2] = n[2] * 127;
             const l = AO[ao[cI]];

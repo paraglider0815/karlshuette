@@ -327,6 +327,15 @@ export class SnowPack {
     this.heat = 0;
   }
 
+  /** Oberfläche zum Darauftreten (man sinkt etwa 40 % ein), -Infinity ohne Schnee */
+  topAt(x, z) {
+    const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);
+    if (cx < 0 || cz < 0 || cx >= this.W || cz >= this.H) return -Infinity;
+    const i = cx + this.W * cz, d = this.depth[i];
+    if (this.flag[i] !== 1 || d < 0.04) return -Infinity;
+    return this.base[i] + d * 0.6;
+  }
+
   /** Fußabdruck: Schnee an der Stelle festtreten */
   stamp(x, z, keep = 0.22) {
     const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);

@@ -197,6 +197,12 @@ export class Soundscape {
     } else if (kind === 'clink') {              // Eis zerspringt
       this._noise(d, t, 0.12, 0.6, 'highpass', 3500, 0.7);
       for (let i = 0; i < 5; i++) this._tone(d, t + rand(0, 0.12), rand(2800, 5200), rand(2600, 5000), rand(0.05, 0.14), 0.18, 'sine');
+    } else if (kind === 'stepsnow') {           // Schritt im Schnee: Knirschen
+      this._noise(d, t, 0.16, 0.7, 'bandpass', rand(900, 1500), 1.2);
+      this._noise(d, t + 0.03, 0.12, 0.45, 'lowpass', 400, 0.7, this.brown);
+    } else if (kind === 'step') {               // Schritt auf Boden/Gras
+      this._noise(d, t, 0.09, 0.6, 'lowpass', rand(350, 600), 0.8, this.brown);
+      this._noise(d, t, 0.05, 0.2, 'highpass', 3000, 0.7);
     } else if (kind === 'drip') {               // Tropfen
       const f = rand(1500, 2600);
       this._tone(d, t, f, f * 1.6, 0.05, 0.25, 'sine');

@@ -840,30 +840,42 @@ export function buildWorld(season, sites) {
 }
 
 // ---------- Fernlandschaft (1 m, ±180 m) ----------
+// Ring mit 0,5 m um die Detailwelt (weicher Übergang 25 cm -> 50 cm -> 1 m), danach Fernbereich
+export const MID = { x0: BOUNDS.x0 - 32, x1: BOUNDS.x1 + 32, z0: BOUNDS.z0 - 32, z1: BOUNDS.z1 + 32 };
+export const inMid = (x, z, m = 0) => x > MID.x0 + m && x < MID.x1 - m && z > MID.z0 + m && z < MID.z1 - m;
+
 export function buildFar(season) {
+  return buildBand(season, { S: 1, x0: -FAR, x1: FAR, z0: -FAR, z1: FAR, skip: (x, z) => inMid(x, z), detail: 0.6 });
+}
+export function buildMid(season) {
+  return buildBand(season, { S: 0.5, SY: 0.25, ...MID, skip: (x, z) => inInner(x, z), detail: 0.85 });   // 50 cm breit, 25 cm hoch
+}
+
+/** Gelände-Band in Voxelgröße S über [x0,x1]×[z0,z1], ohne den inneren Bereich skip(x, z) */
+function buildBand(season, { S, SY = S, x0, x1, z0, z1, skip, detail }) {
   const winter = season === 'winter';
-  const S = 1, n = FAR * 2;
+  const nx = Math.round((x1 - x0) / S), nz = Math.round((z1 - z0) / S);
   // Höhenbereich bestimmen
   let mn = 1e9, mx = -1e9;
-  for (let x = -FAR; x <= FAR; x += 4) for (let z = -FAR; z <= FAR; z += 4) { const h = demAt(x, z); mn = Math.min(mn, h); mx = Math.max(mx, h); }
-  const oy = Math.floor(mn) - 8, ny = Math.ceil(mx - mn) + 18;
-  const g = new VoxelGrid({ nx: n, ny, nz: n, size: S, ox: -FAR, oy, oz: -FAR });
-  const { nx, nz } = g;
+  for (let x = x0; x <= x1; x += 4) for (let z = z0; z <= z1; z += 4) { const h = demAt(x, z); mn = Math.min(mn, h); mx = Math.max(mx, h); }
+  const oy = Math.floor(mn) - 8, ny = Math.ceil((mx - mn + 26) / SY);
+  const g = new VoxelGrid({ nx, ny, nz, size: S, sy: SY, ox: x0, oy, oz: z0 });
   const top = new Int16Array(nx * nz);
   for (let iz = 0; iz < nz; iz++)
     for (let ix = 0; ix < nx; ix++) {
-      const x = g.wx(ix) + 0.5, z = g.wz(iz) + 0.5;
-      top[ix + nx * iz] = clamp(Math.ceil((terrainH(x, z, 0.6) - oy) / S) - 1, 0, ny - 6);
+      const x = g.wx(ix) + S / 2, z = g.wz(iz) + S / 2;
+      top[ix + nx * iz] = clamp(Math.ceil((terrainH(x, z, detail) - oy) / SY) - 1, 0, ny - Math.ceil(6 / SY));
     }
   const T = (ix, iz) => top[clamp(ix, 0, nx - 1) + nx * clamp(iz, 0, nz - 1)];
+  const R = rng(Math.round(S * 100) + 3);
   for (let iz = 0; iz < nz; iz++)
     for (let ix = 0; ix < nx; ix++) {
-      const x = g.wx(ix), z = g.wz(iz);
-      if (inInner(x + 0.5, z + 0.5)) continue;
+      const x = g.wx(ix), z = g.wz(iz), cx = x + S / 2, cz = z + S / 2;
+      if (skip(cx, cz)) continue;
       const t = T(ix, iz);
       const lo = Math.min(T(ix - 1, iz), T(ix + 1, iz), T(ix, iz - 1), T(ix, iz + 1)) - 1;
-      const tr = trackAt(x + 0.5, z + 0.5), st = streamAt(x + 0.5, z + 0.5);
-      const bed = st && !st.line.culvert && st.d < 0.8 && !(tr && tr.edge < 0.8);
+      const tr = trackAt(cx, cz), st = streamAt(cx, cz);
+      const bed = st && !st.line.culvert && st.d < (st.line.small ? 0.35 : 0.7) + S * 0.3 && !(tr && tr.edge < 0.8);
       for (let y = Math.max(0, Math.min(lo, t)); y <= t; y++) {
         const r = hash3(ix, iz, y);
         let c;
@@ -872,15 +884,18 @@ export function buildFar(season) {
         g.set(ix, y, iz, K.GROUND, c);
       }
       if (bed) g.set(ix, t + 1, iz, winter && hash3(ix, iz, 4) < 0.6 ? K.ICE : K.WATER, winter ? 0xcfe2ee : 0x5b8aa0);
+      // im 50-cm-Ring: im Sommer Grasbüschel auf offenen Flächen (wie in der Detailwelt, nur gröber)
+      else if (S < 1 && !winter && !(tr && tr.edge < 0) && R() < 0.05 * (0.3 + openness(cx, cz))) g.set(ix, t + 1, iz, K.LEAF, vary(0x88ad52, 0.12, R()));
     }
+  const inBand = (x, z, m) => x > x0 + m && x < x1 - m && z > z0 + m && z < z1 - m && !skip(x, z);
   // Felsen (OSM natural=cliff): Buntsandstein-Wände
   for (const pts of GEO.cliffs)
     for (let i = 0; i < pts.length - 1; i++) {
       const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-      for (let s = 0; s < len; s += 0.7) {
+      for (let s = 0; s < len; s += 0.7 * S) {
         const x = lerp(pts[i][0], pts[i + 1][0], s / len), z = lerp(pts[i][1], pts[i + 1][1], s / len);
-        if (Math.abs(x) >= FAR - 1 || Math.abs(z) >= FAR - 1) continue;
-        const ix = g.vx(x), iz = g.vz(z), t = T(ix, iz), h = 2 + Math.floor(hash3(ix, iz, 5) * 5);
+        if (!inBand(x, z, 1)) continue;
+        const ix = g.vx(x), iz = g.vz(z), t = T(ix, iz), h = Math.round((2 + Math.floor(hash3(ix, iz, 5) * 5)) / SY);
         for (let dx = -1; dx <= 1; dx++) for (let y = t; y <= t + h; y++)
           g.set(ix + dx, y, iz, K.SOLID, vary(hash3(ix, y >> 1, iz) < 0.6 ? 0x8a5243 : 0x6e6560, 0.12, hash3(ix + dx, y, iz)));
       }
@@ -888,14 +903,18 @@ export function buildFar(season) {
   // Wasserfall (OSM): Gischt und Steinstufe
   for (const p of GEO.pois.filter((q) => q.type === 'waterfall')) {
     const [x, z] = p.p;
-    if (Math.abs(x) >= FAR - 3 || Math.abs(z) >= FAR - 3) continue;
-    const ix = g.vx(x), iz = g.vz(z), t = T(ix, iz);
-    for (let dx = -2; dx <= 2; dx++) for (let dz = -1; dz <= 1; dz++) for (let y = t; y <= t + 3; y++)
-      g.set(ix + dx, y, iz + dz - 2, K.SOLID, vary(0x7d4a3b, 0.12, hash3(dx, y, dz)));
-    for (let y = t + 1; y <= t + 4; y++) g.set(ix, y, iz - 1, winter ? K.ICE : K.WATER, winter ? 0xdbeaf3 : 0x9cc4d8);
+    if (!inBand(x, z, 3)) continue;
+    const ix = g.vx(x), iz = g.vz(z), t = T(ix, iz), k = Math.round(1 / S), ky = Math.round(1 / SY);
+    for (let dx = -2 * k; dx <= 2 * k; dx++) for (let dz = -k; dz <= k; dz++) for (let y = t; y <= t + 3 * ky; y++)
+      g.set(ix + dx, y, iz + dz - 2 * k, K.SOLID, vary(0x7d4a3b, 0.12, hash3(dx, y, dz)));
+    for (let y = t + 1; y <= t + 4 * ky; y++) g.set(ix, y, iz - k, winter ? K.ICE : K.WATER, winter ? 0xdbeaf3 : 0x9cc4d8);
   }
   if (winter) snowPass(g, { prob: { [K.SOLID]: 0.7 } });
-  return { grid: g, heightAt: (x, z) => (Math.abs(x) < FAR && Math.abs(z) < FAR ? g.wy(T(g.vx(x), g.vz(z)) + 1) : demAt(x, z)) };
+  return {
+    grid: g,
+    inside: (x, z) => x > x0 && x < x1 && z > z0 && z < z1,
+    heightAt: (x, z) => (x > x0 && x < x1 && z > z0 && z < z1 ? g.wy(T(g.vx(x), g.vz(z)) + 1) : demAt(x, z)),
+  };
 }
 
 // ---------- Horizont (6 m, bis ±720 m): Gelände aus EU-DEM, Wald als Kronendach ----------

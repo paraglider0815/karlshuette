@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { meshGrid, smoothstep, clamp, lerp } from 'voxel';
+import { meshGrid, smoothstep, clamp, lerp, K } from 'voxel';
 import { buildHut } from 'hut';
-import { buildWorld, buildFar, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS, TREE_VARIANTS } from 'world';
+import { buildWorld, buildFar, buildMid, inMid, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS, TREE_VARIANTS } from 'world';
 import { buildShed, buildKlo } from 'outbuildings';
 import { Sky, celestial } from 'sky';
 import { Smoke, Fire, Flakes, Rain, TreePuffs, Fireflies } from 'fx';
@@ -11,6 +11,7 @@ import { Soundscape } from 'audio';
 import { Hydro } from 'water';
 import { Icicles } from 'icicles';
 import { Wildlife } from 'wildlife';
+import { Walker } from 'walk';
 
 // ---------- Renderer / Szene ----------
 const canvas = document.getElementById('c');
@@ -47,6 +48,7 @@ const snowpack = new SnowPack();
 const hydro = new Hydro();
 const icicles = new Icicles(scene);
 const wildlife = new Wildlife(scene, matOpaque);
+const walker = new Walker(camera, canvas);
 const matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffa24c, emissiveIntensity: 0 });
 matGlass.onBeforeCompile = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace(
@@ -63,12 +65,14 @@ const orbit = {
 };
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
+  if (state.walk) return;
   canvas.setPointerCapture(e.pointerId);
   orbit.pointers.set(e.pointerId, [e.clientX, e.clientY]);
   orbit.drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
   orbit.lastInput = performance.now();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (state.walk) return;
   if (!orbit.drag || !orbit.pointers.has(e.pointerId)) return;
   const prev = orbit.pointers.get(e.pointerId);
   orbit.pointers.set(e.pointerId, [e.clientX, e.clientY]);
@@ -98,6 +102,7 @@ canvas.addEventListener('pointerup', endPtr);
 canvas.addEventListener('pointercancel', endPtr);
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  if (state.walk) return;
   orbit.gR = clamp(orbit.gR * Math.pow(1.0015, e.deltaY), 3, 90);
   orbit.lastInput = performance.now();
 }, { passive: false });
@@ -196,7 +201,7 @@ function updateCamera(dt, elapsed) {
 const state = {
   hours: 15.6, season: 'winter', paused: false, dayLen: 180, tour: true,
   glow: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
-  inside: false, cut: 0, tourT: 0,
+  inside: false, cut: 0, tourT: 0, walk: false,
 };
 const sound = new Soundscape();
 const HUT_CENTER = new THREE.Vector3(0, 1.5, 0);
@@ -296,8 +301,11 @@ async function build(season) {
   await step('Fernwald pflanzen …');
   const far = buildFar(season);
   addGeo(group, meshGrid(far.grid), { cast: false, receive: true });
+  // Ring mit 50-cm-Voxeln zwischen Detailwelt und Fernbereich
+  const mid = buildMid(season);
+  addGeo(group, meshGrid(mid.grid), { cast: false, receive: true });
 
-  heightAt = (x, z) => (inInner(x, z, 0.5) ? world.groundAt(x, z) : far.heightAt(x, z));
+  heightAt = (x, z) => (inInner(x, z, 0.5) ? world.groundAt(x, z) : mid.inside(x, z) ? mid.heightAt(x, z) : far.heightAt(x, z));
 
   // Höhenkarte für Schnee/Regen (1,5 m Raster, ±90 m)
   {
@@ -311,41 +319,48 @@ async function build(season) {
   await step('Horizont auffalten …');
   addGeo(group, meshGrid(buildHorizon(season).grid), { cast: false, receive: false });
 
-  // Baumvarianten (LOD nach Entfernung) per Instancing
+  // Baumvarianten per Instancing; Detailstufe nach Entfernung zur Kamera (alle 0,5 s neu verteilt, siehe updateTreeLod)
   await step('Fichten wachsen lassen …');
   const nearSet = new Set(world.near);
-  const LODS = [
-    { voxel: 0.5, maxD: 48, cast: true },
-    { voxel: 1, maxD: 105, cast: false },
-    { voxel: 2, maxD: 1e9, cast: false },
-  ];
-  const buckets = LODS.map(() => Array.from({ length: TREE_VARIANTS }, () => []));
-  for (const s of sites) {
-    if (nearSet.has(s)) continue;
-    if (s.d < NEAR_TREE_R && inInner(s.x, s.z, 4)) continue;
-    const li = LODS.findIndex((l) => s.d < l.maxD);
-    buckets[li][s.vi].push(s);
-  }
+  const inst = sites.filter((s) => !nearSet.has(s) && !(s.d < NEAR_TREE_R && inInner(s.x, s.z, 4)));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  let treeCount = 0;
-  LODS.forEach((L, li) => {
-    for (let v = 0; v < TREE_VARIANTS; v++) {
-      const list = buckets[li][v];
-      if (!list.length) continue;
-      const geo = meshGrid(treeVariant(v, L.voxel, season).grid).opaque;
-      const im = new THREE.InstancedMesh(geo, matTreeInst, list.length);
-      list.forEach((s, i) => {
-        const sc = s.young ? 0.35 + s.s * 0.2 : 0.72 + s.s * 0.5;
-        q.setFromAxisAngle(up, s.rot * Math.PI / 2);
-        m4.compose(new THREE.Vector3(s.x, heightAt(s.x, s.z) - 0.1, s.z), q, new THREE.Vector3(sc, sc, sc));
-        im.setMatrixAt(i, m4);
-      });
-      im.castShadow = L.cast; im.receiveShadow = true;
-      im.computeBoundingSphere();
-      group.add(im);
-      treeCount += list.length;
-    }
-  });
+  const perVar = Array.from({ length: TREE_VARIANTS }, () => 0);
+  for (const s of inst) {
+    const sc = s.young ? 0.35 + s.s * 0.2 : 0.72 + s.s * 0.5;
+    q.setFromAxisAngle(up, s.rot * Math.PI / 2);
+    m4.compose(new THREE.Vector3(s.x, heightAt(s.x, s.z) - 0.1, s.z), q, new THREE.Vector3(sc, sc, sc));
+    s.mat = Float32Array.from(m4.elements); s.lod = -1; s.y = heightAt(s.x, s.z) + 8;
+    perVar[s.vi]++;
+  }
+  const lodMeshes = TREE_LODS.map((L) => perVar.map((n, v) => {
+    if (!n) return null;
+    const im = new THREE.InstancedMesh(meshGrid(treeVariant(v, L.voxel, season).grid).opaque, matTreeInst, n);
+    im.count = 0; im.castShadow = L.cast; im.receiveShadow = true; im.frustumCulled = false;
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    group.add(im);
+    return im;
+  }));
+  treeLod = { inst, meshes: lodMeshes, t: -1 };
+  updateTreeLod(camera.position, true);
+  const treeCount = inst.length;
+
+  // Zu-Fuß-Modus: Kollision mit den Voxelgittern; Stämme der Instanz-Bäume als Zylinder
+  {
+    const SOLID = new Set([K.SOLID, K.GROUND, K.ROOF, K.GLASS, K.WOOD, K.ICE]);
+    const grids = [{ grid: world.grid, solid: SOLID }, { grid: world.trees, solid: new Set([K.WOOD]) },
+      { grid: hut.grid, solid: SOLID }, { grid: hut.roof, solid: SOLID }];
+    for (const b of outb) grids.push({ grid: b.grid, solid: SOLID }, { grid: b.roof, solid: SOLID });
+    grids.push({ grid: mid.grid, solid: SOLID });
+    const trunks = sites.filter((s) => !nearSet.has(s) && inMid(s.x, s.z, -2))
+      .map((s) => [s.x, s.z, s.young ? 0.12 : 0.22 + 0.15 * s.s, heightAt(s.x, s.z) + (s.young ? 4 : 18)]);
+    walker.setWorld({
+      grids, trunks,
+      snowTop: (x, z) => (snowpack.mesh ? snowpack.topAt(x, z) : -Infinity),
+      stamp: (x, z) => { if (snowpack.mesh) snowpack.stamp(x, z, 0.3); },
+      bounds: (x, z) => inMid(x, z, 1.5),
+      spawn: { x: 1.2, z: 9.5, yaw: 0 },
+    });
+  }
 
   puffSites = sites.filter((s) => !s.young && s.d < 60 && (s.sp === 'spruce' || s.sp === 'fir')).map((s) => [s.x, heightAt(s.x, s.z), s.z, 10 + s.s * 9]);
 
@@ -391,7 +406,34 @@ async function build(season) {
   loading.classList.remove('show');
   state.building = false;
   window.__ready = true;
+  if (qs.has('walk') && !state.walkDone) { state.walkDone = true; setWalk(true); }
   if (qs.get('wild') && !state.wildDone) { state.wildDone = true; for (const k of qs.get('wild').split(',')) wildlife.spawn(k); }
+}
+
+// ---------- Baum-Detailstufen nach Entfernung zur Kamera ----------
+const TREE_LODS = [{ voxel: 0.5, maxD: 65, cast: true }, { voxel: 1, maxD: 140, cast: false }, { voxel: 2, maxD: 1e9, cast: false }];
+let treeLod = null;
+function updateTreeLod(cam, force = false) {
+  if (!treeLod) return;
+  const { inst, meshes } = treeLod, HYS = 4;
+  const fovK = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(24));   // weites Sichtfeld: alles kleiner
+  for (const row of meshes) for (const im of row) if (im) im.count = 0;
+  const counts = { 0: 0, 1: 0, 2: 0 };
+  for (const s of inst) {
+    const d = Math.hypot(s.x - cam.x, s.y - cam.y, s.z - cam.z) * fovK;
+    let l = d < TREE_LODS[0].maxD ? 0 : d < TREE_LODS[1].maxD ? 1 : 2;
+    // Spielraum an den Grenzen, damit Bäume nicht hin- und herspringen
+    if (!force && s.lod >= 0 && l !== s.lod) {
+      const edge = TREE_LODS[Math.min(l, s.lod)].maxD;
+      if (Math.abs(d - edge) < HYS) l = s.lod;
+    }
+    s.lod = l; counts[l]++;
+    const im = meshes[l][s.vi];
+    im.instanceMatrix.array.set(s.mat, im.count * 16);
+    im.count++;
+  }
+  for (const row of meshes) for (const im of row) if (im) im.instanceMatrix.needsUpdate = true;
+  treeLod.counts = counts;
 }
 
 // ---------- Tageslauf ----------
@@ -445,7 +487,14 @@ function loop() {
   const h = state.hours;
   const winter = state.season === 'winter';
 
-  updateCamera(dt, elapsed);
+  if (state.walk) {
+    walker.update(dt, elapsed);
+    orbit.target.copy(walker.intro >= 0 ? camera.position : walker.pos); orbit.target.y += walker.intro >= 0 ? 0 : 1;
+    orbit.goalTarget.copy(orbit.target);
+    state.cut += (0 - state.cut) * Math.min(1, dt * 3);
+    if (roofGroup) roofGroup.visible = state.cut < 0.5;
+  } else updateCamera(dt, elapsed);
+  if (treeLod && elapsed - treeLod.t > 0.5) { treeLod.t = elapsed; updateTreeLod(camera.position); }
   const W = weather.cur;
   Object.assign(sky.weather, { cloud: W.cloud, dark: W.dark, fog: W.fog, wind: W.wind, flash: weather.flash });
   const { sun, moon, at } = sky.update(h, state.season, dt, elapsed, camera.position);
@@ -594,7 +643,7 @@ const syncSound = () => {
 };
 const enableSound = () => { state.sound = true; sound.start(); setTimeout(syncSound, 250); };
 const unlock = (e) => {
-  if (e.target === soundBtn || soundCta.contains(e.target)) return;
+  if (e.target === soundBtn || (e.target instanceof Node && soundCta.contains(e.target))) return;
   if (state.sound && !sound.active) sound.start();
   setTimeout(syncSound, 300);
 };
@@ -611,8 +660,37 @@ if (qs.has('mute')) state.sound = false;
 syncSound();
 toggle('tour', 'tour');
 toggle('inside', 'inside');
+// ---------- Zu Fuß (Steuerung wie in Minecraft) ----------
+const walkBtn = document.getElementById('walk');
+function setWalk(on) {
+  if (on === state.walk || state.building) return;
+  state.walk = on;
+  document.body.classList.toggle('walking', on);
+  walkBtn.classList.toggle('on', on);
+  if (on) {
+    state.tour = false; document.getElementById('tour').classList.remove('on');
+    if (state.inside) document.getElementById('inside').click();
+    state.intro = -1;
+    camera.fov = 70; camera.updateProjectionMatrix();
+    walker.start();
+  } else {
+    walker.stop();
+    camera.fov = 48; camera.updateProjectionMatrix();
+    // zurück zur Umlaufkamera, mit Blick auf die Stelle, an der man stand
+    const p = walker.pos;
+    orbit.goalTarget.set(p.x, p.y + 1, p.z); orbit.target.copy(orbit.goalTarget);
+    Object.assign(orbit, { theta: walker.yaw, gTheta: walker.yaw, phi: 1.2, gPhi: 1.2, r: 9, gR: 9, lastInput: performance.now() });
+  }
+}
+walkBtn.addEventListener('click', () => setWalk(!state.walk));
+walker.onExit = () => setWalk(false);
+walker.onStep = (surface, quiet) => sound.animal(surface === 'snow' ? 'stepsnow' : 'step', quiet ? 0.05 : 0.1, 0);
+window.__walk = walker;
+window.__treeLod = () => treeLod && treeLod.counts;
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.code === 'KeyF' && !e.repeat) { setWalk(!state.walk); return; }
+  if (state.walk) return;                       // im Zu-Fuß-Modus gehören die Tasten der Figur
   if (e.code === 'Space') { e.preventDefault(); ui.play.click(); }
   if (e.key === 'n') state.hours = 21;
   if (e.key === 't') state.hours = 12;

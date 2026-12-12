@@ -30,7 +30,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 - **Umgebung nach Geodaten**:
   - Gelände aus dem EU-DEM (25 m), die Hütte auf einem kleinen Plateau.
   - Wege und Bäche aus OpenStreetMap, dazu Holzpolter, Brennholzstapel an der Wegkreuzung und eine Feuerstelle aus Buntsandstein.
-  - Fichtenwald mit 6 000 Bäumen in drei Detailstufen, bis 720 m Horizont.
+  - Fichtenwald mit 6 000 Bäumen in drei Detailstufen je nach Entfernung zur Kamera, bis 720 m Horizont; um die Detailwelt ein Ring mit 50-cm-Voxeln.
 - **Tag und Nacht**:
   - Echter Sonnen- und Mondstand für 48,44° N, Sterne um den Himmelspol, Wolken.
   - Abends gehen die Lichter in der Hütte an, aus dem Kamin steigt Rauch, im Sommer fliegen Glühwürmchen.
@@ -49,6 +49,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 - **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Farne, Brombeere, Weidenröschen, Totholz.
 - **Klangkulisse** (Web Audio, ohne Audiodateien): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
 - **Kamera**:
+  - Zu Fuß durch die Welt, Steuerung wie in Minecraft.
   - Anflug aus 90 m beim Laden.
   - Kamerafahrt über 16 Stationen: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Die Bahn ist gegen alle Baumstandorte geprüft.
 - **Foto-Diskette** (nur lokal bzw. auf einem eigenen Server): Download der Fotos vom Hüttenaufenthalt Ende 2026, auf dem Server passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo, die Live-Seite auf GitHub Pages zeigt keine Diskette.
@@ -63,11 +64,14 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 | Pause | Leertaste |
 | Innenraum | Knopf „Innenraum“ oder `i` |
 | Mittag / Nacht | `t` / `n` |
+| Zu Fuß an/aus | Knopf „Zu Fuß“ oder `F` |
+
+**Zu Fuß** (Steuerung wie Minecraft): Nach einem Anflug über die Lichtung steht man vor der Hütte. Klick ins Bild fängt die Maus, `W A S D` laufen, Maus umsehen, `Leertaste` springen, `Shift` schleichen, `Strg` oder zweimal `W` sprinten, `Esc` gibt die Maus frei. Im Schnee bleiben Fußspuren. Auf Tablet und Smartphone: links ein Joystick zum Laufen (ganz nach vorn = sprinten), rechts wischen zum Umsehen, Knöpfe zum Springen und Schleichen, ✕ zum Beenden.
 
 Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
-`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,fuchs`.
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,fuchs`, `walk`.
 Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild`, `__tour`, `__sound.debug()` und `__fps`.
 
 ## Starten und bauen
@@ -123,7 +127,7 @@ flowchart LR
 | `src/voxel.js` | Voxelgitter, Farb- und Rauschfunktionen, Mesher mit Face-Culling, Vertex-AO und Himmelssicht je Oberseite, `snowPass` |
 | `src/hut.js` | Hütte im 12,5-cm-Raster mit Innenraum; Dach, Decke und Dachboden als eigenes, ausblendbares Gitter |
 | `src/outbuildings.js` | Holzschopf und Klohäuschen mit Innenraum |
-| `src/world.js` | Detailwelt (25 cm), Fernbereich (1 m), Horizont (6 m), Bäume, Wege, Bäche, Lichtung |
+| `src/world.js` | Detailwelt (25 cm), Ring (50 cm), Fernbereich (1 m), Horizont (6 m), Bäume, Wege, Bäche, Lichtung |
 | `src/geo.js`, `src/geodata.js` | Umrechnung real → Szene (die Türseite zeigt nach NNO), Höhenabfrage, OSM-Daten |
 | `src/weather.js` | Wetterlagen, Wind und Böen, Nässe, Blitze; Shader-Baustein für Schnee, Nässe und Baumbiegung |
 | `src/snowpack.js` | Schneehöhe je 25-cm-Feld; die Darstellung berechnet der Vertex-Shader aus Höhentexturen |
@@ -132,6 +136,7 @@ flowchart LR
 | `src/water.js` | Bachpegel, Eis und Pfützen aus Regen und Schmelzwasser |
 | `src/icicles.js` | Eiszapfen an den Traufen: Wachstum, Tropfen, Abbrechen |
 | `src/wildlife.js` | Rehe und Fuchs: Voxelmodelle, Gangarten, Verhalten, Spuren |
+| `src/walk.js` | Zu-Fuß-Modus: Anflug, Steuerung wie Minecraft, Kollision mit den Voxelgittern |
 | `src/audio.js` | prozedurale Klangkulisse mit Web Audio |
 | `src/main.js` | Renderer, Licht, Kamera (Orbit, Anflug, Kamerafahrt), Hüttenleben, UI |
 | `server/` | `download.cgi`, `.htaccess`, `robots.txt` für den passwortgeschützten Foto-Download |
