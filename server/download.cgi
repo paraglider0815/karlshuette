@@ -3,6 +3,7 @@
 # ZIP und Passwort-Hash liegen außerhalb des Web-Verzeichnisses in ../../karlshuette-data/.
 #   POST pw=...&check=1  -> {"ok": true} bzw. 403   (nur Prüfung)
 #   POST pw=...          -> ZIP als Download
+#   POST probe=1         -> {"ok": true, "file": true|false}  (zeigt die Seite die Diskette?)
 import hashlib, hmac, json, os, sys, time, urllib.parse
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "karlshuette-data")
@@ -30,6 +31,8 @@ def main():
 
     with open(os.path.join(DATA, "config.json"), encoding="utf-8") as f:
         cfg = json.load(f)
+    if (form.get("probe") or [""])[0] == "1":                       # liegt ein Download bereit? (ohne Passwort)
+        reply("200 OK", {"ok": True, "file": os.path.isfile(os.path.join(DATA, os.path.basename(cfg["file"])))})
     s = cfg["scrypt"]
     digest = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(s["salt"]), n=s["n"], r=s["r"], p=s["p"], maxmem=64 * 1024 * 1024, dklen=32)
     if not pw or not hmac.compare_digest(digest.hex(), s["hash"]):

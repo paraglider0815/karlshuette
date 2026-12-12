@@ -203,6 +203,24 @@ export class Soundscape {
     } else if (kind === 'step') {               // Schritt auf Boden/Gras
       this._noise(d, t, 0.09, 0.6, 'lowpass', rand(350, 600), 0.8, this.brown);
       this._noise(d, t, 0.05, 0.2, 'highpass', 3000, 0.7);
+    } else if (kind === 'finch') {             // Gimpel "düh" bzw. Buchfink "pink"
+      const n = 1 + Math.floor(rand(0, 2));
+      for (let i = 0; i < n; i++) { const s = t + i * rand(0.35, 0.7), f = rand(1250, 1500); this._tone(d, s, f, f * 0.86, 0.22, 0.35, 'sine'); this._tone(d, s, f * 2, f * 1.7, 0.12, 0.06, 'sine'); }
+    } else if (kind === 'flutter') {           // Vögel fliegen auf
+      for (let i = 0; i < 9; i++) this._noise(d, t + i * 0.035 + rand(0, 0.01), 0.04, 0.5 * (1 - i / 10), 'bandpass', rand(500, 900), 1.2);
+    } else if (kind === 'buzzard') {           // Mäusebussard "hiäh", gedehnt und abfallend
+      const n = 1 + Math.floor(rand(0, 2));
+      for (let i = 0; i < n; i++) {
+        const s = t + i * rand(1.4, 2.2), dur = rand(0.9, 1.3);
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(2300, s); o.frequency.linearRampToValueAtTime(2700, s + 0.1); o.frequency.exponentialRampToValueAtTime(1350, s + dur);
+        const bp = this._filt('bandpass', 2600, 2.2), g = this._gain(0);
+        g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.3, s + 0.08); g.gain.setTargetAtTime(0, s + dur * 0.75, 0.1);
+        o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + dur + 0.4);
+      }
+    } else if (kind === 'squirrel') {          // Eichhörnchen keckert "tuk-tuk-tuk"
+      const n = 5 + Math.floor(rand(0, 6));
+      for (let i = 0; i < n; i++) this._noise(d, t + i * rand(0.08, 0.12), 0.035, 0.55, 'bandpass', rand(2200, 3000), 3);
     } else if (kind === 'drip') {               // Tropfen
       const f = rand(1500, 2600);
       this._tone(d, t, f, f * 1.6, 0.05, 0.25, 'sine');

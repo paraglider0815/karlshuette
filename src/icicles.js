@@ -112,7 +112,12 @@ export class Icicles {
         if (T < 0) c.len += src * c.gf * 0.06 * Math.min(1, -T / 2 + 0.3) * dh * (1 - c.len / c.max);   // gefriert an der Spitze
         else c.len -= (0.012 + T * 0.02 + c0.precip * wx.rainFrac * 0.03) * dh;                         // taut
         c.len = clamp(c.len, 0, c.max);
-        if (src > 0.12 && T > -6 && c.len > 0.04) { c.drip = (c.drip || 0) + dt * src * (T > 0 ? 3 : 1.2); dripping++; }
+        if (src > 0.12 && T > -6 && c.len > 0.04) {
+          // jeder Zapfen tropft in eigenem Takt: eigene Rate (Wasserzufluss), zufällige Startphase
+          if (c.dripRate === undefined) { c.dripRate = 0.45 + Math.random() * 1.1; c.drip = Math.random(); }
+          c.drip += dt * Math.min(1.6, src * (T > 0 ? 0.55 : 0.25)) * c.dripRate * (0.7 + Math.min(1, c.len * 3) * 0.6);
+          dripping++;
+        }
         // abbrechen: bei Tauwetter, Sturmböen oder wenn er zu schwer wird
         const p = (T > 0.5 ? 0.06 + T * 0.03 : 0) + (wx.speed > 13 ? 0.15 : 0) + (c.len >= c.max * 0.98 ? 0.02 : 0);
         if (c.len > 0.08 && Math.random() < p * c.len * dh * 6) { c.fall = { y: c.y, v: 0, len: c.len }; c.len = 0; }
@@ -120,7 +125,7 @@ export class Icicles {
       // Tropfen
       for (const c of this.list) {
         if (!(c.drip > 1)) continue;
-        c.drip -= 1;
+        c.drip -= 1 + (Math.random() - 0.5) * 0.7;                  // unregelmäßige Abstände
         const d = this.drops.find((q) => !q.on);
         if (!d) break;
         Object.assign(d, { on: true, x: c.x, y: c.y - c.len, z: c.z, v: 0, y0: c.ground });

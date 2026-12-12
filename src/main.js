@@ -272,7 +272,8 @@ async function build(season) {
     { roof: hut.roof, body: hut.grid, heated: true, maxLen: 0.6 },
     ...outb.map((b) => ({ roof: b.roof, body: b.grid, heated: false, maxLen: 0.32 })),
   ], world.groundAt, season === 'winter');
-  wildlife.setWorld({ groundAt: world.groundAt, stamp: (x, z, k) => snowpack.stamp(x, z, k), season });
+  wildlife.setWorld({ groundAt: world.groundAt, stamp: (x, z, k) => snowpack.stamp(x, z, k), season, bases: world.bases,
+    treeSolid: (x, y, z) => { const t = world.trees; return t.get(t.vx(x), t.vy(y), t.vz(z)) === K.WOOD; } });
   console.info('[karlshuette] Vegetation', world.veg, 'Wasserfelder', world.water.length / 7, 'Eiszapfen', icicles.list.length);
   await step('Voxel verbinden …');
   addGeo(group, meshGrid(world.grid, { occluders: [world.trees] }));
@@ -505,6 +506,7 @@ function loop() {
   hydro.update(dt, dh, weather, winter, snowpack.mesh ? snowpack.meltRate : 0);
   const heat = winter ? (inRange(h, 6.5, 10) || inRange(h, 15.5, 23.5) ? 1 : 0.35) : (inRange(h, 7, 9) ? 1 : 0);   // Ofen
   icicles.update(dt, dh, weather, winter, sun.alt, heat, state.cut > 0.5);
+  wildlife.precip = W.precip;
   if (!state.building) wildlife.update(dt, elapsed, h, sun.alt, camera.position, state.paused);
   const wind = windFx.copy(weather.wind).multiplyScalar(0.12);   // für Rauch und Feuer (gedämpft)
 
@@ -629,7 +631,8 @@ const placeSound = (kind, base, x, y, z) => {
   const p = _v.set(x, y, z), d = camera.position.distanceTo(p);
   sound.animal(kind, base / (1 + (d / 14) ** 2), sound.active ? sound._view(camera, p).pan : 0);
 };
-wildlife.onSound = (kind, x, y, z) => placeSound(kind, kind === 'fox' ? 0.5 : 0.6, x, y, z);
+const WILD_VOL = { fox: 0.5, finch: 0.25, flutter: 0.35, buzzard: 0.9, squirrel: 0.35 };
+wildlife.onSound = (kind, x, y, z) => placeSound(kind, WILD_VOL[kind] ?? 0.6, x, y, z);
 icicles.onBreak = (x, y, z, len) => placeSound('clink', 0.15 + len * 0.8, x, y, z);
 // Ton: Browser erlauben Audio erst nach einer Nutzeraktion
 const soundBtn = document.getElementById('sound'), soundCta = document.getElementById('soundcta');
@@ -711,6 +714,9 @@ window.__sound = sound;
   const zip = window.__photoZip, a = document.getElementById('floppy'), cap = document.getElementById('floppycap'), toast = document.getElementById('toast');
   const show = (msg) => { toast.textContent = msg; toast.classList.add('show'); clearTimeout(show.t); show.t = setTimeout(() => toast.classList.remove('show'), 5000); };
   if (zip && zip.protected) {
+    // Diskette nur zeigen, wenn der Server den ZIP wirklich bereithält
+    fetch(zip.file, { method: 'POST', body: new URLSearchParams({ probe: '1' }), credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.file) document.body.classList.add('hasdl'); }).catch(() => {});
     // Server-Variante: Passwort abfragen, prüfen, dann per POST herunterladen
     const modal = document.getElementById('pwmodal'), form = document.getElementById('pwform'), pw = document.getElementById('pw');
     const err = document.getElementById('pwerr'), ok = document.getElementById('pwok'), box = form;
@@ -748,14 +754,6 @@ window.__sound = sound;
         err.textContent = 'Keine Verbindung zum Server.';
       } finally { ok.disabled = false; }
     });
-  } else if (zip) {
-    a.href = zip.file;
-    cap.textContent = `${zip.count} Fotos · ${zip.mb.toLocaleString('de-DE')} MB`;
-    a.title = `Fotos der Karlshütte (${zip.von} bis ${zip.bis}${zip.album ? ', Album „' + zip.album + '“' : ''}${zip.radiusKm ? ', Umkreis ' + zip.radiusKm + ' km' : ''}) als ZIP herunterladen`;
-    a.addEventListener('click', () => show(`Download startet: ${zip.count} Fotos (${zip.mb.toLocaleString('de-DE')} MB)`));
-  } else {
-    cap.textContent = 'noch keine Bilder';
-    a.addEventListener('click', (e) => { e.preventDefault(); show('Für 12/2026 liegen noch keine Fotos der Karlshütte in der Fotos-Mediathek. Nach dem Export (export_photos.py) steht der Download hier bereit.'); });
   }
 }
 

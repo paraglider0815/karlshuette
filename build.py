@@ -5,6 +5,9 @@
   python3 build.py --server  -> dist/server/           (eigener Server: index.html, download.cgi,
                                                         .htaccess, robots.txt; Download nur mit Passwort)
   python3 build.py --pages   -> docs/index.html        (GitHub Pages: ohne Foto-Diskette)
+
+Die Diskette erscheint nur in der Server-Variante und nur, wenn download.cgi meldet, dass der ZIP dort liegt.
+Versionsnummer: Datei VERSION (bei jeder Veröffentlichung erhöhen), dazu das Build-Datum.
 """
 import base64, json, pathlib, re, shutil, sys
 
@@ -12,6 +15,9 @@ root = pathlib.Path(__file__).parent
 server = "--server" in sys.argv
 pages = "--pages" in sys.argv
 html = (root / "index.html").read_text(encoding="utf-8")
+version = (root / "VERSION").read_text(encoding="utf-8").strip()
+import datetime
+html = html.replace('id="ver">dev</p>', f'id="ver">v{version} · {datetime.date.today():%d.%m.%Y}</p>', 1)
 
 m = re.search(r'<script type="importmap">(.*?)</script>', html, re.S)
 imports = json.loads(m.group(1))["imports"]
@@ -29,14 +35,13 @@ if pages:
     # keine Fotos, keine Diskette
     html = html.replace("</head>", "<style>#floppy, #floppycap, #pwmodal { display: none !important; }</style>\n</head>", 1)
     print("GitHub-Pages-Variante: Diskette ausgeblendet")
-elif zipinfo.exists():
+elif server and zipinfo.exists():
     info = json.loads(zipinfo.read_text(encoding="utf-8"))
-    if server:
-        info.update({"file": "download.cgi", "protected": True})
+    info.update({"file": "download.cgi", "protected": True})
     html = html.replace("window.__photoZip = null; /*PHOTOZIP*/", "window.__photoZip = " + json.dumps(info) + ";")
     print("Fotos-ZIP eingetragen:", info)
 else:
-    print("Kein Fotos-ZIP vorhanden – Diskette zeigt Hinweis")
+    print("Ohne Diskette (nur die Server-Variante mit Fotos-ZIP zeigt sie)")
 
 if server:
     out_dir = root / "dist" / "server"

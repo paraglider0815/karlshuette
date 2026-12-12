@@ -45,14 +45,15 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - **Temperatur und Tauwetter**: Über ca. +1 °C regnet es statt zu schneien, die Schneedecke taut.
   - **Bach mit Pegel**: Regen und Schmelzwasser lassen ihn anschwellen, er wird trüb und tritt über die Ufer; bei Frost friert er zu. Pfützen auf dem Erdweg füllen sich und frieren.
   - **Eiszapfen** an allen Traufen wachsen, tropfen, tauen und brechen ab.
-- **Wild**: Rehe kommen in der Dämmerung zum Äsen auf die Lichtung, nachts schnürt ein Fuchs vorbei und springt im Schnee nach Mäusen. Kommt man zu nah, flüchten sie. Im Schnee bleiben Spuren.
+- **Wild**: Rehe kommen in der Dämmerung zum Äsen auf die Lichtung, nachts schnürt ein Fuchs vorbei und springt im Schnee nach Mäusen. Tagsüber landen ab und zu Gimpel oder Buchfinken, ein Eichhörnchen wechselt den Baum, und ein Mäusebussard kreist über der Lichtung. Kommt man zu nah, flüchten sie. Im Schnee bleiben Spuren.
 - **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Farne, Brombeere, Weidenröschen, Totholz.
 - **Klangkulisse** (Web Audio, ohne Audiodateien): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
 - **Kamera**:
   - Zu Fuß durch die Welt, Steuerung wie in Minecraft.
   - Anflug aus 90 m beim Laden.
   - Kamerafahrt über 16 Stationen: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Die Bahn ist gegen alle Baumstandorte geprüft.
-- **Foto-Diskette** (nur lokal bzw. auf einem eigenen Server): Download der Fotos vom Hüttenaufenthalt Ende 2026, auf dem Server passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo, die Live-Seite auf GitHub Pages zeigt keine Diskette.
+- **Foto-Diskette** (nur auf einem eigenen Server, und nur wenn dort ein Fotos-ZIP liegt): Download der Fotos vom Hüttenaufenthalt Ende 2026, passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo, lokal und auf GitHub Pages gibt es keine Diskette.
+- Die **Versionsnummer** (Datei `VERSION`, dazu das Build-Datum) steht klein unter dem Titel.
 
 ## Bedienung
 
@@ -71,7 +72,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
-`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,fuchs`, `walk`.
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,fuchs,vogel,eichhorn,bussard`, `walk`.
 Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild`, `__tour`, `__sound.debug()` und `__fps`.
 
 ## Starten und bauen
@@ -112,7 +113,7 @@ flowchart LR
   SNOW[src/snowpack.js<br/>Schneedecke, Verwehungen, Spuren] --> MAIN
   H2O[src/water.js<br/>Bachpegel, Pfützen] --> MAIN
   ICE[src/icicles.js<br/>Eiszapfen] --> MAIN
-  WILD[src/wildlife.js<br/>Rehe, Fuchs] --> MAIN
+  WILD[src/wildlife.js<br/>Rehe, Fuchs, Vögel, Eichhörnchen] --> MAIN
   SKY[src/sky.js<br/>Sonne, Mond, Sterne, Wolken] --> MAIN
   FX[src/fx.js<br/>Rauch, Feuer, Flocken, Regen] --> MAIN
   AUD[src/audio.js<br/>Klangkulisse] --> MAIN
@@ -135,7 +136,7 @@ flowchart LR
 | `src/fx.js` | Kaminrauch, Lagerfeuer, Schneeflocken, Schneefegen, Regen, Schnee von Ästen, Glühwürmchen |
 | `src/water.js` | Bachpegel, Eis und Pfützen aus Regen und Schmelzwasser |
 | `src/icicles.js` | Eiszapfen an den Traufen: Wachstum, Tropfen, Abbrechen |
-| `src/wildlife.js` | Rehe und Fuchs: Voxelmodelle, Gangarten, Verhalten, Spuren |
+| `src/wildlife.js` | Rehe, Fuchs, Gimpel/Buchfinken, Eichhörnchen, Bussard: Voxelmodelle, Gangarten, Verhalten, Spuren |
 | `src/walk.js` | Zu-Fuß-Modus: Anflug, Steuerung wie Minecraft, Kollision mit den Voxelgittern |
 | `src/audio.js` | prozedurale Klangkulisse mit Web Audio |
 | `src/main.js` | Renderer, Licht, Kamera (Orbit, Anflug, Kamerafahrt), Hüttenleben, UI |
