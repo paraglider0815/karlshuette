@@ -88,3 +88,8 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 ## Live-Seite und eigener Server
 - Öffentliche Live-Seite: https://paraglider0815.github.io/karlshuette/ (GitHub Pages aus `docs/index.html`, erzeugt mit `python3 build.py --pages`, ohne Foto-Diskette)
 - Optional eigener Server mit passwortgeschütztem Foto-Download: `python3 build.py --server` → `dist/server/` (index.html, download.cgi, .htaccess, robots.txt); ZIP und `config.json` mit scrypt-Hash liegen außerhalb des Web-Verzeichnisses in `../../karlshuette-data/`. Zugangsdaten und Pfade stehen nur lokal in `DEPLOY.local.md` (nicht im Repo).
+
+## v1.4 (14.12.2026)
+- Adlerfarn in Herden an Wald-/Lichtungsrändern und Böschung, Sommer grün, Winter hellbraun
+- Eiszapfen tropfen nur noch mit Schnee auf dem Dach; bei Frost frieren sie an (Ofen: ab ca. −1,5 °C, Sonne: ab ca. −5 °C); Ofen taut Dachschnee bei strengem Frost kaum
+- Steuerbox eingeklappt bis auf Uhrzeit und Monat, Hover/Tippen klappt auf

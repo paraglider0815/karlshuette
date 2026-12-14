@@ -527,7 +527,7 @@ function loop() {
   hydro.update(dt, dh, weather, winter, snowpack.mesh ? snowpack.meltRate : 0);
   const heat = winter ? (inRange(h, 6.5, 10) || inRange(h, 15.5, 23.5) ? 1 : 0.35) : (inRange(h, 7, 9) ? 1 : 0);   // Ofen
   snowpack.roofHeat = winter ? heat : 0;
-  icicles.update(dt, dh, weather, winter, sun.alt, heat, state.cut > 0.5);
+  icicles.update(dt, dh, weather, winter, sun.alt, heat, state.cut > 0.5, snowpack.roofCm);
   wildlife.precip = W.precip;
   if (!state.building) wildlife.update(dt, elapsed, h, sun.alt, camera.position, state.paused);
   const wind = windFx.copy(weather.wind).multiplyScalar(0.12);   // für Rauch und Feuer (gedämpft)
@@ -699,6 +699,12 @@ soundBtn.addEventListener('click', () => {
 if (qs.has('mute')) state.sound = false;
 syncSound();
 // Tierrufe: echte Aufnahmen oder synthetisch (?ton=echt|synth)
+// Steuerbox: eingeklappt bis auf Uhrzeit und Monat; Maus darüber klappt sie auf, auf Touch-Geräten ein Tippen auf die Uhrzeit
+{
+  const panel = document.getElementById('panel');
+  panel.querySelector('.clockrow').addEventListener('click', () => panel.classList.toggle('open'));
+  document.addEventListener('pointerdown', (e) => { if (!panel.contains(e.target)) panel.classList.remove('open'); });
+}
 const recBtn = document.getElementById('rec');
 if (qs.get('ton') === 'synth') sound.real = false;
 if (qs.get('ton') === 'echt') sound.real = true;

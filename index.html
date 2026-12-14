@@ -42,8 +42,14 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
 #wx { font-size: 12px; opacity: .78; margin: -2px 0 6px; letter-spacing: .01em; min-height: 15px; }
 #panel { position: fixed; left: 18px; bottom: 18px; width: 340px; padding: 14px 16px 12px; border-radius: 14px;
     background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
-    box-shadow: 0 10px 30px rgba(0,0,0,.3); }
-  .clockrow { display: flex; align-items: baseline; gap: 10px; }
+    box-shadow: 0 10px 30px rgba(0,0,0,.3); transition: width .25s ease, padding .25s ease; }
+  /* eingeklappt: nur Uhrzeit und Monat; Hover (Touch: Tippen auf die Uhrzeit) klappt auf */
+  #panel .more { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s ease, opacity .2s ease; }
+  #panel .more > div { overflow: hidden; min-height: 0; }
+  #panel:not(.open):not(:hover):not(:has(:focus-visible)) { width: 210px; padding-bottom: 14px; }
+  #panel:not(.open):not(:hover):not(:has(:focus-visible)) #phase { display: none; }
+  #panel:hover .more, #panel.open .more, #panel:has(:focus-visible) .more { grid-template-rows: 1fr; opacity: 1; }
+  .clockrow { display: flex; align-items: baseline; gap: 10px; cursor: default; white-space: nowrap; }
   #clock { font: 600 30px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
   #phase { color: var(--accent); font-weight: 600; }
   #month { margin-left: auto; color: var(--muted); }
@@ -177,6 +183,7 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
 </div>
 <div id="panel">
   <div class="clockrow"><span id="clock">--:--</span><span id="phase"></span><span id="month">Januar</span></div>
+  <div class="more"><div>
   <input id="time" type="range" min="0" max="24" step="0.01" value="15.6" aria-label="Uhrzeit">
   <div class="row">
     <button id="play" title="Anhalten">❚❚</button>
@@ -198,6 +205,7 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
     <button id="sound" class="toggle">♪ Ton an</button>
     <button id="rec" class="toggle on" title="Tierrufe, Bach und Schritte im Schnee als echte Aufnahmen (an) oder synthetisch (aus)">🎙 Aufnahmen</button>
   </div>
+  </div></div>
 </div>
 <a id="floppy" href="Bilder_Karlshuette_12_2026.zip" download aria-label="Bilder der Karlshütte 12/2026 herunterladen">
   <div class="disk">

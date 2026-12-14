@@ -663,6 +663,39 @@ export function buildWorld(season, sites) {
   const occupied = (ix, y, iz) => g.get(ix, y, iz) || tg.get(ix, y, iz);
   const VR = rng(77);
   const leaf = (G, x, y, z, c) => { if (!occupied(x, y, z)) G.set(x, y, z, K.LEAF, c); };
+  // Adlerfarn: Stiel, darüber ein waagrechter, zur Spitze hin abfallender Wedel mit Fiedern zu beiden Seiten.
+  // Sommer grün, 75–100 cm hoch; Winter hellbraun und dürr, niedriger, teils umgeknickt, ragt aber aus dünnem Schnee
+  const BRACKEN_SUMMER = [0x5c8c34, 0x4f8530, 0x6a9a3c], BRACKEN_WINTER = [0xc49a62, 0xb48a52, 0xd2ae78];
+  const brackenFrond = (jx, jz, R) => {
+    const jy = T(jx, jz) + 1;
+    if (occupied(jx, jy, jz)) return false;
+    const bent = winter && R() < 0.35;                                        // umgeknickt: liegt flach
+    const H = winter ? (bent ? 1 : 2 + Math.floor(R() * 2)) : 3 + Math.floor(R() * 2);
+    const L = winter ? 2 + Math.floor(R() * 2) : 3 + Math.floor(R() * 2);
+    const pal = winter ? BRACKEN_WINTER : BRACKEN_SUMMER, col = pal[Math.floor(R() * pal.length)];
+    const a = R() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    for (let k = 0; k < H; k++) leaf(g, jx, jy + k, jz, vary(winter ? 0x9a7246 : 0x557f2c, 0.1, R()));
+    for (let k = 1; k <= L; k++) {
+      const px = jx + Math.round(ca * k), pz = jz + Math.round(sa * k);
+      const py = Math.max(jy, jy + H - 1 - (k >= L - 1 ? 1 : 0) - (winter && k > 1 ? 1 : 0));
+      const c = vary(col, 0.13, R());
+      leaf(g, px, py, pz, c);
+      if (k < L) {                                                             // Fiedern, zur Spitze hin kürzer
+        const w = k < L - 1 && !bent ? 1 : 0;
+        for (let q = 1; q <= 1 + w; q++) {
+          leaf(g, px + Math.round(-sa * q), py - (q > 1 ? 1 : 0), pz + Math.round(ca * q), vary(col, 0.15, R()));
+          leaf(g, px + Math.round(sa * q), py - (q > 1 ? 1 : 0), pz + Math.round(-ca * q), vary(col, 0.15, R()));
+        }
+      }
+    }
+    return true;
+  };
+  const brackenStand = (ix, iz, n, spread, R) => {
+    for (let c = 0; c < n; c++) {
+      const jx = ix + Math.round((R() - 0.5) * spread), jz = iz + Math.round((R() - 0.5) * spread);
+      if (vegFree(g.wx(jx) + S / 2, g.wz(jz) + S / 2, 0.8)) brackenFrond(jx, jz, R);
+    }
+  };
   const veg = { saplings: 0, young: 0, ferns: 0, bracken: 0, bramble: 0, fireweed: 0, bilberry: 0, logs: 0 };
   for (let i = 0; i < 9000; i++) {
     const x = lerp(BOUNDS.x0 + 2, BOUNDS.x1 - 2, VR()), z = lerp(BOUNDS.z0 + 2, BOUNDS.z1 - 2, VR());
@@ -686,18 +719,7 @@ export function buildWorld(season, sites) {
       }
       veg.ferns++;
     } else if (r < 0.085 && o > 0.05 && o < 0.75 && vegFree(x, z)) {                          // Adlerfarn-Gruppe
-      for (let c = 0; c < 4 + VR() * 5; c++) {
-        const jx = ix + Math.round((VR() - 0.5) * 8), jz = iz + Math.round((VR() - 0.5) * 8), jy = T(jx, jz) + 1;
-        if (occupied(jx, jy, jz)) continue;
-        const a = VR() * Math.PI * 2, L = winter ? 2 + Math.floor(VR() * 2) : 3 + Math.floor(VR() * 2), H = winter ? 1 : 2 + Math.floor(VR() * 2);
-        const col = winter ? (VR() < 0.5 ? 0xa0602e : 0x8a5a33) : 0x5c8c34;
-        for (let k = 0; k < H; k++) leaf(g, jx, jy + k, jz, vary(winter ? 0x7a5236 : 0x4f7a2e, 0.1, VR()));
-        for (let k = 1; k <= L; k++) {
-          const px = jx + Math.round(Math.cos(a) * k * 0.8), pz = jz + Math.round(Math.sin(a) * k * 0.8), py = jy + H - (k > L - 1 ? 1 : 0) - (winter ? 1 : 0);
-          leaf(g, px, Math.max(jy, py), pz, vary(col, 0.12, VR()));
-          leaf(g, px + Math.round(-Math.sin(a)), Math.max(jy, py), pz + Math.round(Math.cos(a)), vary(col, 0.14, VR()));
-        }
-      }
+      brackenStand(ix, iz, 4 + Math.floor(VR() * 5), 8, VR);
       veg.bracken++;
     } else if (r < 0.1 && (o > 0.1 && o < 0.7 || slope) && vegFree(x, z, 0.9)) {               // Brombeere
       const n = 3 + Math.floor(VR() * 3);
@@ -754,6 +776,18 @@ export function buildWorld(season, sites) {
         for (let k = 0; k < h; k++) leaf(g, jx, jy + k, jz, vary(0xb99d5c, 0.12, VR()));
       }
     }
+  }
+
+  // --- Adlerfarn-Bestände an Wald- und Lichtungsrändern und an der Böschung (eigener Zufall, damit das übrige Unterholz bleibt) ---
+  const FR = rng(78);
+  for (let i = 0; i < 2600; i++) {
+    const x = lerp(BOUNDS.x0 + 3, BOUNDS.x1 - 3, FR()), z = lerp(BOUNDS.z0 + 3, BOUNDS.z1 - 3, FR());
+    const o = openness(x, z), slope = z < -5 && z > -12;
+    const edge = o > 0.2 && o < 0.92;                                          // Saum zwischen Wald und Lichtung
+    const patch = fbm2(x * 0.09, z * 0.09, 2, 91);                             // Farn wächst fleckig in Herden
+    if (!(edge || slope) || patch < 0.52 || !vegFree(x, z)) continue;
+    brackenStand(IX(x), IZ(z), 5 + Math.floor(FR() * 6), 9, FR);
+    veg.bracken++;
   }
 
   // --- Wasserflächen: Bach mit veränderlichem Pegel, Pfützen auf dem Erdweg (src/water.js) ---

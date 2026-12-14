@@ -32,3 +32,10 @@ Das System SHALL Test-Parameter unterstützen: `t`, `season`, `pause`, `notour`,
 #### Scenario: Test-URL
 - **WHEN** `?t=22&weather=sturm` aufgerufen wird
 - **THEN** startet die Szene um 22 Uhr im Sturm
+
+### Requirement: Eingeklappte Steuerbox
+Die Steuerbox SHALL ohne Maus darüber nur Uhrzeit und Monat zeigen und beim Darüberfahren aufklappen; auf Touch-Geräten SHALL ein Tippen auf die Uhrzeit sie auf- und zuklappen.
+
+#### Scenario: Maus außerhalb
+- **WHEN** die Maus nicht über der Steuerbox ist
+- **THEN** sind nur Uhrzeit und Monat zu sehen

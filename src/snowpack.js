@@ -604,7 +604,7 @@ export class SnowPack {
       if (this.roofGroups) {
         const rain = c.precip * wx.rainFrac;
         for (const g of this.roofGroups) {
-          if (g.heated && this.roofHeat > 0) { const hm = this.roofHeat * 0.004 * D; for (const i of g.cells) { const d = depth[i] - hm; depth[i] = d > 0 ? d : 0; } }
+          if (g.heated && this.roofHeat > 0) { const hm = this.roofHeat * 0.004 * D * (0.25 + 0.75 * smoothstep(-10, -1, wx.temp)); for (const i of g.cells) { const d = depth[i] - hm; depth[i] = d > 0 ? d : 0; } }
           g.cool -= D;
           if (!winter || g.cool > 0 || this.slides.some((S) => S.g === g)) continue;
           let sum = 0; for (const i of g.cells) sum += depth[i];

@@ -66,7 +66,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Der Bussard stößt auf Mäuse herab.
   - Erfolg ist selten. Große Beute wird nur außer Sicht im Wald geschlagen, eine gefangene Maus wird davongetragen.
   - Kommt man zu nah, flüchten alle. Im Schnee bleiben Spuren.
-- **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Farne, Brombeere, Weidenröschen, Totholz.
+- **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Rippenfarn, Brombeere, Weidenröschen, Totholz. Adlerfarn wächst in Herden an Wald- und Lichtungsrändern und an der Böschung: im Sommer grün und bis 1 m hoch, im Winter hellbraun und dürr, teils umgeknickt, aus dünnem Schnee ragend.
 - **Klangkulisse** (Web Audio): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Wild, Schritte, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
   - **Echte Aufnahmen**: Die meisten Tierrufe, der Bach (als nahtlose Schleife) und die Schritte im Schnee sind kurze Ausschnitte frei lizenzierter Aufnahmen von Wikimedia Commons (zusammen etwa 0,7 MB, in die Einzeldatei eingebettet). Wind, Regen, Donner, Feuer, Rotkehlchen, Reh und Rotwild bleiben synthetisch. Der Knopf „🎙“ schaltet zwischen Aufnahmen und Synthese um.
 - **Kamera**:
@@ -90,7 +90,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 
 **Zu Fuß** (Steuerung wie Minecraft): Nach einem Anflug über die Lichtung steht man vor der Hütte. Klick ins Bild fängt die Maus, `W A S D` laufen, Maus umsehen, `Leertaste` springen, `Shift` schleichen, `Strg` oder zweimal `W` sprinten, `Esc` gibt die Maus frei, `L` schaltet die Stirnlampe (nachts automatisch an). Im Schnee bleiben Fußspuren. Auf Tablet und Smartphone: links ein Joystick zum Laufen (ganz nach vorn = sprinten), rechts wischen zum Umsehen, Knöpfe zum Springen und Schleichen, 🔦 für die Stirnlampe, ✕ zum Beenden.
 
-Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
+Im Panel unten links (eingeklappt nur Uhrzeit und Monat; Maus darüber oder Tippen auf die Uhrzeit klappt es auf): Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
 `t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`, `ton=synth|echt`.

@@ -92,8 +92,8 @@ export class Icicles {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  /** dt Echtzeit, dh Szenenstunden; wx Weather; heat 0..1 (Ofen); hidden bei Innenansicht */
-  update(dt, dh, wx, winter, sunAlt, heat, hidden) {
+  /** dt Echtzeit, dh Szenenstunden; wx Weather; heat 0..1 (Ofen); hidden bei Innenansicht; roofCm Schnee auf dem Dach */
+  update(dt, dh, wx, winter, sunAlt, heat, hidden, roofCm = 10) {
     if (!this.mesh) return;
     this.mesh.visible = winter && !hidden;
     this.dropPts.visible = winter && !hidden;
@@ -107,15 +107,20 @@ export class Icicles {
           if (c.fall.y - c.fall.len <= c.ground) { if (this.onBreak) this.onBreak(c.x, c.ground, c.z, c.fall.len); c.fall = null; }
           continue;
         }
-        // Schmelzwasser vom Dach: Sonne, Ofenwärme (Hütte), milde Luft
-        const src = (T > -8 ? sun * 0.8 : 0) + (c.heated ? heat * 0.55 : 0) + Math.max(0, T) * 0.4;
+        // Schmelzwasser vom Dach (nur wenn dort Schnee liegt): Sonne, Ofenwärme (Hütte), milde Luft
+        const snowOn = smoothstep(0.5, 3, roofCm);
+        const sunW = (T > -8 ? sun * 0.8 : 0) * snowOn, heatW = (c.heated ? heat * 0.55 : 0) * snowOn, airW = Math.max(0, T) * 0.4;
+        const src = sunW + heatW + airW;
+        // bei Frost gefriert das Wasser an der Spitze (Zapfen wächst); abtropfen kann es nur knapp unter 0 °C,
+        // in der Sonne (die den Zapfen selbst erwärmt) bis etwa -5 °C
+        const wet = sunW * smoothstep(-6, -2.5, T) + heatW * smoothstep(-2.5, -0.3, T) + airW;
         if (T < 0) c.len += src * c.gf * 0.06 * Math.min(1, -T / 2 + 0.3) * dh * (1 - c.len / c.max);   // gefriert an der Spitze
         else c.len -= (0.012 + T * 0.02 + c0.precip * wx.rainFrac * 0.03) * dh;                         // taut
         c.len = clamp(c.len, 0, c.max);
-        if (src > 0.12 && T > -6 && c.len > 0.04) {
+        if (wet > 0.12 && c.len > 0.04) {
           // jeder Zapfen tropft in eigenem Takt: eigene Rate (Wasserzufluss), zufällige Startphase
           if (c.dripRate === undefined) { c.dripRate = 0.45 + Math.random() * 1.1; c.drip = Math.random(); }
-          c.drip += dt * Math.min(1.6, src * (T > 0 ? 0.55 : 0.25)) * c.dripRate * (0.7 + Math.min(1, c.len * 3) * 0.6);
+          c.drip += dt * Math.min(1.6, wet * (T > 0 ? 0.55 : 0.25)) * c.dripRate * (0.7 + Math.min(1, c.len * 3) * 0.6);
           dripping++;
         }
         // abbrechen: bei Tauwetter, Sturmböen oder wenn er zu schwer wird
