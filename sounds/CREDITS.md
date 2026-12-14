@@ -5,8 +5,7 @@ Die Ausschnitte stehen unter derselben Lizenz wie das jeweilige Original.
 
 | Ausschnitt | Art | Original | Urheber | Lizenz |
 |---|---|---|---|---|
-| `owl-1.mp3` | Waldkauz | [Strix aluco - Tawny Owl XC603209.mp3](https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC603209.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
-| `owl-2.mp3` | Waldkauz | [Strix aluco - Tawny Owl XC500920.mp3](https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC500920.mp3) | Alvaro Ortiz Troncoso | CC BY-SA 4.0 |
+| `owl-3.mp3` | Waldkauz (Gesang) | [Strix aluco - Tawny Owl XC86915.mp3](https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC86915.mp3) | Alexander Kurthy | CC BY-SA 4.0 |
 | `tit-1.mp3` | Kohlmeise | [Parus major - Great Tit XC541197.mp3](https://commons.wikimedia.org/wiki/File:Parus_major_-_Great_Tit_XC541197.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
 | `chaffinch-1.mp3` | Buchfink | [Fringilla coelebs - Common Chaffinch XC582029.mp3](https://commons.wikimedia.org/wiki/File:Fringilla_coelebs_-_Common_Chaffinch_XC582029.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
 | `chaffinch-2.mp3` | Buchfink | [Fringilla coelebs - Common Chaffinch XC108344.mp3](https://commons.wikimedia.org/wiki/File:Fringilla_coelebs_-_Common_Chaffinch_XC108344.mp3) | Alexander Kurthy | CC BY-SA 4.0 |

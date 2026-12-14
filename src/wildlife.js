@@ -1263,7 +1263,7 @@ export class Wildlife {
             m.fly([m.x, m.y, m.z], to, 1.5); m.s = 'out'; m.delay = scared ? 0 : i * 0.4;
           });
           const m = onGround[0]; this._sound(scared ? 'flutter' : 'finch', m.x, m.y, m.z);
-        } else if (onGround.length && Math.random() < dt / 9) { const m = onGround[0]; this._sound('finch', m.x, m.y, m.z); }
+        } else if (onGround.length && Math.random() < dt / 15) { const m = onGround[0]; this._sound('finch', m.x, m.y, m.z); }
         // abfliegende Vögel ggf. kurz verzögert starten
         for (const m of G.list) {
           if (m.s === 'out' && m.delay > 0) { m.delay -= dt; m.flapWings('fold'); continue; }

@@ -437,17 +437,17 @@ export class Soundscape {
       const morning = s.hours < 12;
       const chorus = morning ? sstep(-8, -1, s.sunAlt) * (1 - sstep(10, 25, s.sunAlt)) : 0;
       const rate = day * (0.35 + 1.6 * chorus) + chorus * 0.6;
-      if (rate > 0.05 && this._due('bird', now, 1.2 / rate, 4.5 / rate)) {
+      if (rate > 0.05 && this._due('bird', now, 2 / rate, 7 / rate)) {
         const k = ['chaffinch', 'blackbird', 'tit', 'robin', 'blackbird', 'chaffinch'][Math.floor(rand(0, 6))];
         this.bird(k, birdVol);
       }
-      if (day > 0.5 && this._due('wood', now, 25, 60)) this.bird('woodpecker', birdVol * 0.8);
+      if (day > 0.5 && this._due('wood', now, 40, 90)) this.bird('woodpecker', birdVol * 0.8);
     } else {
-      if (day > 0.4 && this._due('tit', now, 4, 11)) this.bird(Math.random() < 0.75 ? 'tit' : 'robin', birdVol * 0.8);
-      if (day > 0.4 && this._due('raven', now, 18, 45)) this.bird('raven', birdVol * 0.9);
+      if (day > 0.4 && this._due('tit', now, 7, 18)) this.bird(Math.random() < 0.75 ? 'tit' : 'robin', birdVol * 0.8);
+      if (day > 0.4 && this._due('raven', now, 30, 70)) this.bird('raven', birdVol * 0.9);
       if (this._due('plop', now, 5, 14 - 6 * this.gust)) this.bird('snowplop', 0.12 * (0.4 + 0.6 * near));
-      if (day > 0.6 && this._due('wood', now, 50, 120)) this.bird('woodpecker', birdVol * 0.6);
+      if (day > 0.6 && this._due('wood', now, 80, 180)) this.bird('woodpecker', birdVol * 0.6);
     }
-    if (night > 0.7 && this._due('owl', now, 14, 32)) this.bird('owl', 0.16 * (0.5 + 0.5 * near));
+    if (night > 0.7 && this._due('owl', now, 35, 80)) this.bird('owl', 0.16 * (0.5 + 0.5 * near));
   }
 }

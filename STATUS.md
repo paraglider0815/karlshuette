@@ -98,3 +98,7 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 - Unterholz im 12,5-cm-Raster per Instancing (`src/undergrowth.js`), Standorte aus `world.plants`; Junge Bäume und Totholz bleiben im 25-cm-Gitter
 - Vergleich vorher/nachher in `vergleich/` (lokal, gitignored): +16 % Dreiecke im Sommer, +13 % im Winter, Draw-Calls 51 → 99, Ladezeit gleich, 60 fps
 - Debug: `__shot()` und `__rinfo()`
+
+## v1.5.1 (14.12.2026)
+- Waldkauz: die bisherigen Aufnahmen waren Warn- bzw. Kontaktrufe (klangen nachts wie Singvögel). Ersetzt durch Gesang XC86915 (Alexander Kurthy, CC BY-SA 4.0), Verstärkung 0,5 = Pegel des synthetischen Rufs
+- Vogelrufe seltener: Singvögel ca. 1,6-fach, Specht/Meise/Kolkrabe ähnlich, Waldkauz alle 35–80 s statt 14–32 s, gelandete Vögel seltener

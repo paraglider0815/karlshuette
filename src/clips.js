@@ -2,12 +2,8 @@
 export const CLIPS = {
  "owl": [
   {
-   "file": "sounds/owl-1.mp3",
-   "gain": 1
-  },
-  {
-   "file": "sounds/owl-2.mp3",
-   "gain": 1
+   "file": "sounds/owl-3.mp3",
+   "gain": 0.5
   }
  ],
  "tit": [
@@ -134,19 +130,11 @@ export const CLIPS = {
 };
 export const CREDITS = [
  {
-  "id": "owl-1",
-  "title": "Waldkauz",
-  "file": "Strix aluco - Tawny Owl XC603209.mp3",
-  "url": "https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC603209.mp3",
-  "author": "Benoît Van Hecke",
-  "license": "CC BY-SA 4.0"
- },
- {
-  "id": "owl-2",
-  "title": "Waldkauz",
-  "file": "Strix aluco - Tawny Owl XC500920.mp3",
-  "url": "https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC500920.mp3",
-  "author": "Alvaro Ortiz Troncoso",
+  "id": "owl-3",
+  "title": "Waldkauz (Gesang)",
+  "file": "Strix aluco - Tawny Owl XC86915.mp3",
+  "url": "https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC86915.mp3",
+  "author": "Alexander Kurthy",
   "license": "CC BY-SA 4.0"
  },
  {

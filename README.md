@@ -180,8 +180,7 @@ flowchart LR
 
 | Klang | Original | Urheber | Lizenz |
 |---|---|---|---|
-| Waldkauz | [Strix aluco - Tawny Owl XC603209.mp3](https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC603209.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
-| Waldkauz | [Strix aluco - Tawny Owl XC500920.mp3](https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC500920.mp3) | Alvaro Ortiz Troncoso | CC BY-SA 4.0 |
+| Waldkauz (Gesang) | [Strix aluco - Tawny Owl XC86915.mp3](https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC86915.mp3) | Alexander Kurthy | CC BY-SA 4.0 |
 | Kohlmeise | [Parus major - Great Tit XC541197.mp3](https://commons.wikimedia.org/wiki/File:Parus_major_-_Great_Tit_XC541197.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
 | Buchfink | [Fringilla coelebs - Common Chaffinch XC582029.mp3](https://commons.wikimedia.org/wiki/File:Fringilla_coelebs_-_Common_Chaffinch_XC582029.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
 | Buchfink | [Fringilla coelebs - Common Chaffinch XC108344.mp3](https://commons.wikimedia.org/wiki/File:Fringilla_coelebs_-_Common_Chaffinch_XC108344.mp3) | Alexander Kurthy | CC BY-SA 4.0 |
