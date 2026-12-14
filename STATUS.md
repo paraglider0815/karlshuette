@@ -72,7 +72,7 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 - Lage der Brennholzstapel an der Wegkreuzung nach Foto geschätzt
 - Lage von Feuerstelle, Picknickgarnitur, Holzpolter und Graben nach Fotos geschätzt (nicht in OSM)
 - Mondphasen; weitere Tiere (Kolkraben im Flug, Wildschwein, Auerhuhn)
-- Klang: synthetische Web-Audio-Klänge evtl. durch echte, frei lizenzierte Aufnahmen ersetzen/ergänzen (z. B. xeno-canto; Lizenz + Quellenangabe, Dateigröße beachten)
+- Klang: echte Aufnahmen (seit v1.3, 14.12.2026): 18 Ausschnitte von Wikimedia Commons in `sounds/` (Quellen `sounds/CREDITS.md`, Pipeline `tools/make_sounds.py sounds/orig`, Originale lokal in `sounds/orig/`, gitignored). Tierrufe, Bach (nahtlose Schleife) und Schritte im Schnee (Einzelschritte) als Aufnahme, Rest synthetisch; Umschalter „🎙“, `?ton=synth`. Abspieler zum Vergleichen: `tools/sound-preview.html`. Release v1.3
 - Auflösung nach Kameraentfernung: Baum-LOD nach Kamera und 50-cm-Ring umgesetzt; volle Kachel-LOD nur bei deutlich größerer Szene
 
 ## Anforderungen (OpenSpec)

@@ -7,3 +7,4 @@ backup/
 __pycache__/
 # lokale Zugangsdaten/Deployment-Notizen
 *.local.md
+sounds/orig/

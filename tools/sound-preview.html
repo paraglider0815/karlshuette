@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Karlshütte · Tonaufnahmen anhören</title>
+<style>
+  :root { --bg: #16130f; --card: #221d17; --ink: #efe7da; --muted: #a99d8b; --acc: #f0a44c; --ok: #7fc28a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: rgba(22,19,15,.96); border-bottom: 1px solid #3a3128; padding: 12px 20px; }
+  h1 { margin: 0 0 4px; font-size: 18px; }
+  .hint { color: var(--muted); font-size: 12.5px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  button { font: inherit; color: var(--ink); background: #342b22; border: 1px solid #4a3e31; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button:hover { border-color: var(--acc); }
+  button.rec { background: #4a3218; }
+  button.syn { background: #24303a; border-color: #36495a; }
+  button.playing { outline: 2px solid var(--acc); }
+  main { padding: 10px 20px 60px; max-width: 1100px; }
+  h2 { font-size: 15px; color: var(--acc); margin: 22px 0 8px; }
+  .row { display: grid; grid-template-columns: 26px 190px auto 1fr; gap: 10px; align-items: center; background: var(--card);
+    border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+  .row.cur { border-color: var(--acc); }
+  .row.picked { box-shadow: inset 4px 0 0 var(--ok); }
+  .name b { display: block; } .name small { color: var(--muted); }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .cred { color: var(--muted); font-size: 12px; }
+  .cred a { color: #e6b878; }
+  .cred .none { color: #c98a7a; }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--ok); }
+  #out { width: 100%; height: 90px; margin-top: 8px; background: #0f0d0b; color: var(--ink); border: 1px solid #3a3128; border-radius: 6px; font: 12px ui-monospace, monospace; }
+  kbd { background: #342b22; border: 1px solid #4a3e31; border-radius: 4px; padding: 0 5px; font-size: 12px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "../vendor/three.module.min.js",
+  "voxel": "../src/voxel.js", "geo": "../src/geo.js", "geodata": "../src/geodata.js", "world": "../src/world.js",
+  "clips": "../src/clips.js", "audio": "../src/audio.js"
+} }
+</script>
+</head>
+<body>
+<header>
+  <h1>Tonaufnahmen anhören und vergleichen</h1>
+  <div class="hint">
+    Je Klang: <b>Aufnahme</b> (bearbeiteter Ausschnitt, so wie er in die Szene käme), <b>Original</b> (ganze Datei von Wikimedia Commons)
+    und <b>synthetisch</b> (der bisherige Klang aus <code>audio.js</code>). Häkchen = in die Simulation übernehmen.
+    Tasten: <kbd>↑</kbd><kbd>↓</kbd> wählen · <kbd>A</kbd> Aufnahme · <kbd>S</kbd> synthetisch · <kbd>O</kbd> Original · <kbd>Leertaste</kbd> Stopp · <kbd>X</kbd> Häkchen
+  </div>
+  <div class="bar">
+    <button id="stop">■ Stopp</button>
+    <button id="abAll" title="Alle Klänge nacheinander: erst Aufnahme, dann synthetisch">▶ Alle nacheinander (A/B)</button>
+    <label class="hint"><input type="checkbox" id="loopAmb" checked> Umgebungsklänge als Schleife</label>
+    <span class="hint" id="status"></span>
+  </div>
+</header>
+<main>
+  <div id="list"></div>
+  <h2>Auswahl</h2>
+  <div class="hint">Wird im Browser gespeichert. Zum Übernehmen einfach sagen, dass die Auswahl fertig ist, oder den Text kopieren.</div>
+  <textarea id="out" readonly></textarea>
+</main>
+<script type="module">
+import { Soundscape } from 'audio';
+import { CLIPS, CREDITS } from 'clips';
+
+// Gruppen und Namen der Klänge (Schlüssel wie in audio.js)
+const NAMES = {
+  owl: ['Waldkauz', 'nachts'], tit: ['Kohlmeise', 'Winter und Sommer'], chaffinch: ['Buchfink', 'Gesang, Sommer'],
+  blackbird: ['Amsel', 'Gesang, Sommer'], robin: ['Rotkehlchen', ''], raven: ['Kolkrabe', 'Winter'],
+  woodpecker: ['Buntspecht', 'Trommeln/Rufe'], finch: ['Gimpel', 'Ruf „düh“, Winter'], buzzard: ['Mäusebussard', 'Ruf'],
+  fox: ['Fuchs', 'Schrei der Füchsin'], howl: ['Wolf', 'Heulen'], bark: ['Reh', 'Schrecken'], stagbark: ['Rotwild', 'Schrecken'],
+  wind: ['Wind im Wald', 'Schleife'], rain: ['Regen', 'Schleife'], thunder: ['Donner', ''], stream: ['Bach', 'Schleife'],
+  stepsnow: ['Schritte im Schnee', ''], fire: ['Lagerfeuer', 'Schleife'],
+};
+const ANIMALS = ['owl', 'tit', 'chaffinch', 'blackbird', 'robin', 'raven', 'woodpecker', 'finch', 'buzzard', 'fox', 'howl', 'bark', 'stagbark'];
+const AMBIENT = ['wind', 'rain', 'thunder', 'stream', 'stepsnow', 'fire'];
+const LOOPED = new Set(['wind', 'rain', 'stream', 'fire']);
+const BIRD = new Set(['owl', 'tit', 'chaffinch', 'blackbird', 'robin', 'raven', 'woodpecker', 'snowplop']);
+const ORIG = '../sounds/orig/';
+
+const sound = new Soundscape();
+sound.real = false;              // hier immer synthetisch; Aufnahmen spielt die Seite selbst
+let ctx = null, cur = null, playing = null, ambTimer = null;
+const status = (t) => { document.getElementById('status').textContent = t; };
+async function audio() {
+  if (!ctx) { sound.clipState = 'done'; sound.start(); ctx = sound.ctx; }   // Aufnahmen lädt die Seite selbst
+  if (ctx.state !== 'running') await ctx.resume();
+  return ctx;
+}
+const bufCache = new Map();
+async function buffer(url) {
+  if (!bufCache.has(url)) bufCache.set(url, (async () => (await audio()).decodeAudioData(await (await fetch(url)).arrayBuffer()))());
+  return bufCache.get(url);
+}
+
+// --- Stopp ---
+function stopAll() {
+  if (playing) { try { playing.stop(); } catch {} playing = null; }
+  if (ambTimer) { cancelAnimationFrame(ambTimer.raf); clearInterval(ambTimer.iv); ambTimer = null; }
+  if (ctx) {
+    const now = ctx.currentTime;
+    for (const g of [sound.windG, sound.rustleG, sound.howlG, sound.rainG, sound.streamG, sound.fireG]) g.gain.setTargetAtTime(0, now, 0.08);
+  }
+  document.querySelectorAll('button.playing').forEach((b) => b.classList.remove('playing'));
+  origEl.pause();
+  status('');
+}
+
+// --- Aufnahme (bearbeiteter Ausschnitt) ---
+async function playClip(kind, file, btn) {
+  stopAll(); const c = await audio();
+  const src = c.createBufferSource(); src.buffer = await buffer('../' + file);
+  src.loop = LOOPED.has(kind) && document.getElementById('loopAmb').checked;
+  // gleicher Weg und gleiche Lautstärke wie in der Szene (Soundscape._clip): Ruf-Lautstärke × 1,6 über den Master
+  src.connect(sound._voice(0, volOf(kind) * 1.6));
+  src.start(); playing = src; btn?.classList.add('playing');
+  src.onended = () => { if (playing === src) { playing = null; btn?.classList.remove('playing'); } };
+  status(`Aufnahme: ${file.split('/').pop()} (${src.buffer.duration.toFixed(1)} s)`);
+  return src.buffer.duration;
+}
+
+// --- Original (ganze Datei) ---
+const origEl = new Audio();
+function playOrig(file, btn) {
+  stopAll(); origEl.src = ORIG + encodeURIComponent(file); origEl.play(); btn?.classList.add('playing');
+  origEl.onended = () => btn?.classList.remove('playing');
+  status('Original: ' + file);
+}
+
+// Lautstärke je Ruf wie im Vergleich synthetisch (Umgebung: volle Schicht)
+const volOf = (kind) => (BIRD.has(kind) ? 0.3 : ANIMALS.includes(kind) ? (kind === 'howl' || kind === 'buzzard' ? 0.8 : 0.55) : 0.35);
+// --- synthetisch: derselbe Code wie in der Szene ---
+async function playSynth(kind, btn) {
+  stopAll(); await audio(); sound.real = false; btn?.classList.add('playing');
+  const now = ctx.currentTime;
+  if (BIRD.has(kind)) sound.bird(kind, volOf(kind));
+  else if (ANIMALS.includes(kind)) sound.animal(kind, volOf(kind), 0);
+  else if (kind === 'thunder') sound.thunder(0.9, 1.2);
+  else if (kind === 'stepsnow') { let n = 0; ambTimer = { iv: setInterval(() => { sound.animal('stepsnow', 0.12, n % 2 ? 0.2 : -0.2); if (++n > 8) stopAll(); }, 550) }; }
+  else {
+    // Umgebungsschicht allein laufen lassen, wie update() sie bei mittlerem Wetter steuert
+    const t0 = performance.now();
+    const tick = () => {
+      const t = ctx.currentTime, T = 0.3;
+      if (kind === 'wind') {
+        const gust = 0.55 + 0.35 * Math.sin(t * 0.6) + 0.15 * Math.sin(t * 1.7);
+        sound.windG.gain.setTargetAtTime(0.32 * 0.8 * (0.3 + gust), t, T);
+        sound.windF.frequency.setTargetAtTime(220 + gust * 380 + 60, t, T);
+        sound.rustleG.gain.setTargetAtTime(0.05 * 0.8 * (0.3 + gust), t, T);
+        sound.rustleF.frequency.setTargetAtTime(2600 + gust * 1600, t, T);
+      } else if (kind === 'rain') sound.rainG.gain.setTargetAtTime(0.22 * 0.7, t, 1);
+      else if (kind === 'stream') {
+        sound.streamG.gain.setTargetAtTime(0.4, t, T); sound.streamPan.pan.setTargetAtTime(0, t, T);
+        for (const b of sound.bubbles) if (Math.random() < 0.25) { b.bp.frequency.setTargetAtTime(b.base * (0.75 + Math.random() * 0.7), t, 0.02); b.g.gain.setTargetAtTime(0.15 + Math.random() * 0.75, t, 0.03); }
+      } else if (kind === 'fire') {
+        sound.fireG.gain.setTargetAtTime(0.8, t, T); sound.firePan.pan.setTargetAtTime(0, t, T);
+        if (Math.random() < 0.2) sound._crackle(0.5);
+      }
+      if (performance.now() - t0 < (document.getElementById('loopAmb').checked ? 60000 : 12000)) ambTimer.raf = requestAnimationFrame(tick); else stopAll();
+    };
+    ambTimer = { raf: requestAnimationFrame(tick) };
+  }
+  status(`synthetisch: ${kind}`);
+  if (BIRD.has(kind) || ANIMALS.includes(kind) || kind === 'thunder') setTimeout(() => btn?.classList.remove('playing'), 3000);
+  return kind === 'thunder' ? 5 : kind === 'stepsnow' ? 5 : 3.5;
+}
+
+// --- Liste ---
+const credBy = Object.fromEntries(CREDITS.map((c) => [c.id, c]));
+const rows = [];
+const picked = new Set(JSON.parse(localStorage.getItem('kh-sound-picks') || '[]'));
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function addGroup(title, kinds) {
+  const list = document.getElementById('list');
+  list.insertAdjacentHTML('beforeend', `<h2>${title}</h2>`);
+  for (const kind of kinds) {
+    const variants = CLIPS[kind] || [];
+    const entries = variants.length ? variants : [null];
+    entries.forEach((v, i) => {
+      const id = v ? v.file.split('/').pop().replace('.mp3', '') : kind + '-keine';
+      const cr = credBy[id];
+      const el = document.createElement('div'); el.className = 'row'; el.dataset.id = id;
+      const [n, sub] = NAMES[kind] || [kind, ''];
+      el.innerHTML = `
+        <input type="checkbox" ${v ? '' : 'disabled'} title="in die Simulation übernehmen">
+        <div class="name"><b>${esc(n)}${entries.length > 1 ? ' ' + (i + 1) : ''}</b><small>${esc(sub)} · <code>${kind}</code></small></div>
+        <div class="btns">
+          ${v ? '<button class="rec">▶ Aufnahme</button><button class="orig">Original</button>' : ''}
+          <button class="syn">▶ synthetisch</button>
+        </div>
+        <div class="cred">${cr ? `<a href="${esc(cr.url)}" target="_blank" rel="noopener">${esc(cr.file)}</a><br>${esc(cr.author)} · ${esc(cr.license)}`
+          : '<span class="none">keine Aufnahme (keine freie gefunden oder nicht ausgewählt) – bleibt synthetisch</span>'}</div>`;
+      const cb = el.querySelector('input');
+      cb.checked = picked.has(id); el.classList.toggle('picked', cb.checked);
+      cb.addEventListener('change', () => { cb.checked ? picked.add(id) : picked.delete(id); el.classList.toggle('picked', cb.checked); save(); });
+      el.querySelector('.rec')?.addEventListener('click', (e) => { select(el); playClip(kind, v.file, e.currentTarget); });
+      el.querySelector('.orig')?.addEventListener('click', (e) => { select(el); playOrig(cr.file, e.currentTarget); });
+      el.querySelector('.syn').addEventListener('click', (e) => { select(el); playSynth(kind, e.currentTarget); });
+      el.addEventListener('click', () => select(el));
+      list.appendChild(el);
+      rows.push({ el, kind, v, cr, id });
+    });
+  }
+}
+function save() {
+  localStorage.setItem('kh-sound-picks', JSON.stringify([...picked]));
+  document.getElementById('out').value = 'Auswahl: ' + ([...picked].sort().join(', ') || '(noch nichts)');
+}
+function select(el) { rows.forEach((r) => r.el.classList.toggle('cur', r.el === el)); cur = rows.find((r) => r.el === el); }
+addGroup('Tierrufe', ANIMALS);
+addGroup('Wetter und Umgebung', AMBIENT);
+select(rows[0].el); save();
+
+document.getElementById('stop').addEventListener('click', stopAll);
+document.getElementById('abAll').addEventListener('click', async () => {
+  for (const r of rows) {
+    select(r.el); r.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (r.v) { const d = await playClip(r.kind, r.v.file, r.el.querySelector('.rec')); await new Promise((ok) => setTimeout(ok, Math.min(LOOPED.has(r.kind) ? 6 : d, 8) * 1000 + 600)); }
+    const d2 = await playSynth(r.kind, r.el.querySelector('.syn'));
+    await new Promise((ok) => setTimeout(ok, Math.min(LOOPED.has(r.kind) ? 6 : d2, 8) * 1000 + 800));
+    stopAll();
+  }
+});
+addEventListener('keydown', (e) => {
+  if (!cur) return;
+  const i = rows.indexOf(cur);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const r = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]; select(r.el); r.el.scrollIntoView({ block: 'nearest' }); }
+  else if (e.key === 'a' && cur.v) playClip(cur.kind, cur.v.file, cur.el.querySelector('.rec'));
+  else if (e.key === 's') playSynth(cur.kind, cur.el.querySelector('.syn'));
+  else if (e.key === 'o' && cur.cr) playOrig(cur.cr.file, cur.el.querySelector('.orig'));
+  else if (e.key === 'x' && cur.v) { const cb = cur.el.querySelector('input'); cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); }
+  else if (e.key === ' ') { e.preventDefault(); stopAll(); }
+});
+</script>
+</body>
+</html>

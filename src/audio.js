@@ -1,7 +1,9 @@
-// Prozedurale Soundkulisse (Web Audio, keine Sounddateien).
+// Soundkulisse (Web Audio): Wind, Bach, Feuer, Regen prozedural; Tierrufe wahlweise synthetisch
+// oder als echte Aufnahmen (kurze Ausschnitte, siehe sounds/CREDITS.md).
 // Abhängig von Jahreszeit, Tageszeit, Zoomstufe (Kameraabstand) und davon, was im Bild ist.
 import * as THREE from 'three';
 import { nearestWater } from 'world';
+import { CLIPS } from 'clips';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -11,6 +13,68 @@ export class Soundscape {
   constructor() {
     this.ctx = null; this.running = false; this.enabled = true;
     this.next = {}; this.events = {}; this.gust = 0.5; this.gustTarget = 0.5; this.v = new THREE.Vector3();
+    this.real = true;          // Tierrufe, Bach und Schritte im Schnee als echte Aufnahmen (sofern vorhanden)
+    this.clipBufs = {};        // Ruf -> [{ buf, gain, segs }]
+    this.clipState = 'idle';
+  }
+
+  /** Aufnahmen laden und dekodieren (einmal, nach dem ersten Start des AudioContext) */
+  async _loadClips() {
+    if (this.clipState !== 'idle') return;
+    this.clipState = 'loading';
+    const data = window.__clipData || {};
+    const jobs = [];
+    for (const [kind, list] of Object.entries(CLIPS)) for (const c of list) {
+      jobs.push((async () => {
+        try {
+          const r = await fetch(data[c.file] || c.file);
+          const buf = await this.ctx.decodeAudioData(await r.arrayBuffer());
+          if (c.loop) this._startLoop(kind, this._seamless(buf), c.gain ?? 1);
+          else (this.clipBufs[kind] ||= []).push({ buf, gain: c.gain ?? 1, segs: c.segs });
+        } catch (e) { console.warn('[audio] Aufnahme nicht ladbar', c.file, e); }
+      })());
+    }
+    await Promise.all(jobs);
+    this.clipState = 'ready';
+  }
+
+  /** Schleife nahtlos machen: das letzte Stück (1,5 s) wird gleichleistend in den Anfang geblendet */
+  _seamless(buf) {
+    const xf = Math.min(Math.floor(buf.sampleRate * 1.5), buf.length >> 2), n = buf.length - xf;
+    const out = this.ctx.createBuffer(buf.numberOfChannels, n, buf.sampleRate);
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+      const a = buf.getChannelData(ch), o = out.getChannelData(ch);
+      o.set(a.subarray(0, n));
+      for (let i = 0; i < xf; i++) { const k = i / xf; o[i] = a[i] * Math.sqrt(k) + a[n + i] * Math.sqrt(1 - k); }
+    }
+    return out;
+  }
+
+  /** Dauerklang als Aufnahme (Bach): läuft ständig, update() blendet zwischen Aufnahme und Synthese um */
+  _startLoop(kind, buf, gain) {
+    if (kind !== 'stream') return;
+    const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    src.connect(this.streamRec); src.start(0, Math.random() * buf.duration);
+    this.streamRecGain = gain;
+  }
+
+  /** Ruf als Aufnahme abspielen; false, wenn keine vorhanden (dann synthetisch) */
+  _clip(kind, vol, pan) {
+    if (!this.real) return false;
+    const list = this.clipBufs[kind];
+    if (!list || !list.length) return false;
+    const c = list[Math.floor(Math.random() * list.length)];
+    const ctx = this.ctx, t = ctx.currentTime + 0.03;
+    const src = ctx.createBufferSource(); src.buffer = c.buf;
+    src.playbackRate.value = rand(0.97, 1.03);                     // kleine Variation, damit Wiederholungen weniger auffallen
+    const v = this._voice(pan, vol * c.gain * 1.6);
+    if (c.segs) {                                                  // ein einzelner Abschnitt (z. B. ein Schritt), weich ausgeblendet
+      const [s0, d] = c.segs[Math.floor(Math.random() * c.segs.length)];
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(1, t); env.gain.setValueAtTime(1, t + d * 0.75); env.gain.linearRampToValueAtTime(0, t + d);
+      src.connect(env).connect(v); src.start(t, s0, d + 0.02);
+    } else { src.connect(v); src.start(t); }
+    return true;
   }
 
   get active() { return this.running && this.ctx && this.ctx.state === 'running'; }
@@ -18,6 +82,7 @@ export class Soundscape {
   start() {
     if (!this.ctx) this._init();
     this.ctx.resume();
+    this._loadClips();
     this.running = true;
     this.master.gain.setTargetAtTime(0.85, this.ctx.currentTime, 0.8);
   }
@@ -68,13 +133,15 @@ export class Soundscape {
     // Bach: mehrere springende Bandpässe ergeben das Plätschern
     this.streamG = gain(); this.streamPan = ctx.createStereoPanner();
     this.streamG.connect(this.streamPan).connect(this.master);
+    this.streamSyn = gain(1); this.streamSyn.connect(this.streamG);   // synthetisches Plätschern
+    this.streamRec = gain(0); this.streamRec.connect(this.streamG);   // Aufnahme (Schleife), sobald geladen
     this.bubbles = [700, 1300, 2100, 3300].map((f) => {
       const bp = filt('bandpass', f, 9); const g = gain(0.5);
-      loop(this.white).connect(bp).connect(g).connect(this.streamG);
+      loop(this.white).connect(bp).connect(g).connect(this.streamSyn);
       return { bp, g, base: f };
     });
     const rumble = filt('lowpass', 380); const rg = gain(0.6);
-    loop(this.brown).connect(rumble).connect(rg).connect(this.streamG);
+    loop(this.brown).connect(rumble).connect(rg).connect(this.streamSyn);
 
     // Feuer: tiefes Fauchen + geplante Knackser
     this.fireG = gain(); this.firePan = ctx.createStereoPanner();
@@ -130,6 +197,7 @@ export class Soundscape {
 
   bird(kind, vol) {
     this.events[kind] = (this.events[kind] || 0) + 1;
+    if (this._clip(kind, vol, rand(-0.9, 0.9))) return;
     const t = this.ctx.currentTime + 0.05, d = this._voice(rand(-0.9, 0.9), vol);
     if (kind === 'tit') {                     // Kohlmeise "zi-zi-bä"
       const n = 2 + Math.floor(rand(0, 3));
@@ -171,6 +239,7 @@ export class Soundscape {
   animal(kind, vol, pan = 0) {
     if (!this.active || vol < 0.003) return;
     this.events[kind] = (this.events[kind] || 0) + 1;
+    if (this._clip(kind, vol, pan)) return;
     const ctx = this.ctx, t = ctx.currentTime + 0.03, d = this._voice(pan, vol);
     if (kind === 'bark') {                      // heiseres "böö … böö"
       const n = 2 + Math.floor(rand(0, 3));
@@ -338,6 +407,9 @@ export class Soundscape {
     const lvl = s.water ? clamp(s.water.level / 0.45, 0.3, 2.8) * (1 - 0.8 * s.water.ice) : winter ? 0.5 : 1;   // Pegel und Eis
     this.streamG.gain.setTargetAtTime(0.4 * lvl * (wp.small ? 0.45 : 1) * sv.f / (1 + (sd / (9 * Math.sqrt(lvl))) ** 2), now, T);
     this.streamPan.pan.setTargetAtTime(sv.pan, now, T);
+    const rec = this.real && this.streamRecGain ? 1 : 0, recG = this.streamRecGain || 0;              // Aufnahme oder Synthese, weich umgeblendet
+    this.streamRec.gain.setTargetAtTime(rec * recG * 2.6, now, 0.3);       // 2,6: gleich laut wie die Synthese
+    this.streamSyn.gain.setTargetAtTime(1 - rec, now, 0.3);
     for (const b of this.bubbles)
       if (Math.random() < 0.25) {
         b.bp.frequency.setTargetAtTime(b.base * rand(0.75, 1.45), now, 0.02);

@@ -60,3 +60,10 @@ Jede Änderung SHALL vor der Fertigmeldung im Browser (Chrome) mit Screenshot, K
 #### Scenario: Visuelle Änderung
 - **WHEN** eine sichtbare Änderung gemeldet wird
 - **THEN** liegt ein Screenshot-Nachweis vor und die Konsole ist fehlerfrei
+
+### Requirement: Aufnahmen in der Einzeldatei
+Der Build SHALL die Tonausschnitte aus `sounds/` in die Einzeldatei einbetten, sodass Aufnahmen auch offline und auf GitHub Pages ohne zusätzliche Dateien abspielbar sind.
+
+#### Scenario: Offline
+- **WHEN** die gebaute Einzeldatei ohne Netz geöffnet und Aufnahmen eingeschaltet werden
+- **THEN** sind die echten Rufe zu hören

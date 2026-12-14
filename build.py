@@ -27,6 +27,11 @@ for name, rel in imports.items():
     embedded[name] = "data:text/javascript;base64," + base64.b64encode(data).decode()
 html = html.replace(m.group(0), '<script type="importmap">' + json.dumps({"imports": embedded}) + "</script>")
 
+# Tonausschnitte (sounds/*.mp3) als data:-URLs einbetten; audio.js liest sie aus window.__clipData
+clip_data = {f"sounds/{f.name}": "data:audio/mpeg;base64," + base64.b64encode(f.read_bytes()).decode()
+             for f in sorted((root / "sounds").glob("*.mp3"))}
+html = html.replace("</head>", "<script>window.__clipData = " + json.dumps(clip_data) + ";</script>\n</head>", 1)
+
 main = (root / "src/main.js").read_text(encoding="utf-8")
 html = html.replace('<script type="module" src="./src/main.js"></script>', '<script type="module">\n' + main + "\n</script>")
 

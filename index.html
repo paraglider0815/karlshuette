@@ -62,6 +62,12 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
   /* Ton-Hinweis */
   #sound.attention { background: rgba(240,164,76,.85); color: #1b1208; border-color: #f0a44c; font-weight: 600; animation: ring 1.8s ease-out infinite; }
   @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(240,164,76,.7); } 100% { box-shadow: 0 0 0 12px rgba(240,164,76,0); } }
+  .help a { color: inherit; text-decoration: underline dotted; pointer-events: auto; }
+  #credits { position: fixed; right: 16px; bottom: 60px; z-index: 30; max-width: min(520px, calc(100vw - 32px)); max-height: 60vh; overflow: auto;
+    background: rgba(20,18,16,.92); color: #e8e2d8; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 12px 16px; font-size: 12.5px; line-height: 1.45; }
+  #credits h3 { margin: 0 0 6px; font-size: 14px; } #credits p { margin: 0 0 8px; color: var(--muted); }
+  #credits ul { margin: 0; padding-left: 18px; } #credits a { color: #f0c080; }
+  #creditsClose { position: absolute; right: 8px; top: 6px; background: none; border: 0; color: inherit; font-size: 14px; cursor: pointer; }
   #soundcta { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
     padding: 12px 20px 12px 16px; border-radius: 999px; border: 1px solid rgba(240,164,76,.7); background: rgba(24,18,12,.78);
     backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: var(--ink); font: 600 15px/1.2 inherit; cursor: pointer;
@@ -150,6 +156,7 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
   "outbuildings": "./src/outbuildings.js",
   "weather": "./src/weather.js",
   "fogsea": "./src/fogsea.js",
+  "clips": "./src/clips.js",
   "snowpack": "./src/snowpack.js",
   "water": "./src/water.js",
   "icicles": "./src/icicles.js",
@@ -189,6 +196,7 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
     <button id="inside" class="toggle" title="Dach abnehmen und in die Hütte schauen (Taste i)">Innenraum</button>
     <button id="walk" class="toggle" title="Zu Fuß durch die Welt, Steuerung wie Minecraft (Taste F)">Zu Fuß</button>
     <button id="sound" class="toggle">♪ Ton an</button>
+    <button id="rec" class="toggle on" title="Tierrufe, Bach und Schritte im Schnee als echte Aufnahmen (an) oder synthetisch (aus)">🎙 Aufnahmen</button>
   </div>
 </div>
 <a id="floppy" href="Bilder_Karlshuette_12_2026.zip" download aria-label="Bilder der Karlshütte 12/2026 herunterladen">
@@ -215,7 +223,10 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
 </div>
 
 <script>window.__photoZip = null; /*PHOTOZIP*/</script>
-<div class="help">Ziehen: drehen · Rechtsklick/Shift: verschieben · Scrollen: zoomen<br>Leertaste: Pause</div>
+<div class="help">Ziehen: drehen · Rechtsklick/Shift: verschieben · Scrollen: zoomen<br>Leertaste: Pause · <a href="#" id="creditsLink">Tonquellen</a></div>
+<div id="credits" hidden><button id="creditsClose" aria-label="Schließen">✕</button><h3>Tonaufnahmen</h3>
+  <p>Kurze, bearbeitete Ausschnitte (gekürzt, gefiltert, Lautstärke angeglichen) aus Aufnahmen auf Wikimedia Commons, unter der Lizenz des jeweiligen Originals. Wind, Bach, Feuer, Regen und Schritte sind synthetisch.</p>
+  <ul id="creditsList"></ul></div>
 <div id="loading" class="show"><div><div class="t">Karlshütte</div><div id="loadmsg">wird aufgebaut …</div><div class="bar"><i></i></div></div></div>
 <script type="module" src="./src/main.js"></script>
 </body>

@@ -7,6 +7,7 @@ import { Sky, celestial } from 'sky';
 import { Smoke, Fire, Flakes, Rain, TreePuffs, Fireflies } from 'fx';
 import { Weather, weatherize, LABEL, WX } from 'weather';
 import { FogSea } from 'fogsea';
+import { CREDITS } from 'clips';
 import { SnowPack } from 'snowpack';
 import { Soundscape } from 'audio';
 import { Hydro } from 'water';
@@ -697,6 +698,20 @@ soundBtn.addEventListener('click', () => {
 });
 if (qs.has('mute')) state.sound = false;
 syncSound();
+// Tierrufe: echte Aufnahmen oder synthetisch (?ton=echt|synth)
+const recBtn = document.getElementById('rec');
+if (qs.get('ton') === 'synth') sound.real = false;
+if (qs.get('ton') === 'echt') sound.real = true;
+const syncRec = () => { recBtn.classList.toggle('on', sound.real); recBtn.textContent = sound.real ? '🎙 Aufnahmen' : '🎙 synthetisch'; };
+recBtn.addEventListener('click', () => { sound.real = !sound.real; syncRec(); });
+syncRec();
+{
+  const box = document.getElementById('credits'), list = document.getElementById('creditsList');
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  list.innerHTML = CREDITS.map((c) => `<li>${esc(c.title)}: <a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.file)}</a>, ${esc(c.author)}, ${esc(c.license)}</li>`).join('') || '<li>keine</li>';
+  document.getElementById('creditsLink').addEventListener('click', (e) => { e.preventDefault(); box.hidden = !box.hidden; });
+  document.getElementById('creditsClose').addEventListener('click', () => { box.hidden = true; });
+}
 toggle('tour', 'tour');
 toggle('inside', 'inside');
 // ---------- Zu Fuß (Steuerung wie in Minecraft) ----------

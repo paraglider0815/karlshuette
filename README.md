@@ -67,7 +67,8 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Erfolg ist selten. Große Beute wird nur außer Sicht im Wald geschlagen, eine gefangene Maus wird davongetragen.
   - Kommt man zu nah, flüchten alle. Im Schnee bleiben Spuren.
 - **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Farne, Brombeere, Weidenröschen, Totholz.
-- **Klangkulisse** (Web Audio, ohne Audiodateien): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
+- **Klangkulisse** (Web Audio): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Wild, Schritte, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
+  - **Echte Aufnahmen**: Die meisten Tierrufe, der Bach (als nahtlose Schleife) und die Schritte im Schnee sind kurze Ausschnitte frei lizenzierter Aufnahmen von Wikimedia Commons (zusammen etwa 0,7 MB, in die Einzeldatei eingebettet). Wind, Regen, Donner, Feuer, Rotkehlchen, Reh und Rotwild bleiben synthetisch. Der Knopf „🎙“ schaltet zwischen Aufnahmen und Synthese um.
 - **Kamera**:
   - Zu Fuß durch die Welt, Steuerung wie in Minecraft.
   - Anflug aus 90 m beim Laden.
@@ -92,7 +93,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 Im Panel unten links: Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
-`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`.
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`, `ton=synth|echt`.
 Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()` und `__fps`.
 
 ## Starten und bauen
@@ -161,7 +162,9 @@ flowchart LR
 | `src/wildlife.js` | Reh, Rotwild, Feldhase, Maus, Fuchs, Wolf, Gimpel/Buchfinken, Eichhörnchen, Bussard: Voxelmodelle, Gangarten, Verhalten, Häufigkeit, Jagd, Spuren |
 | `openspec/specs/` | Anforderungen als OpenSpec-Spezifikationen (`openspec list --specs`) |
 | `src/walk.js` | Zu-Fuß-Modus: Anflug, Steuerung wie Minecraft, Kollision mit den Voxelgittern |
-| `src/audio.js` | prozedurale Klangkulisse mit Web Audio |
+| `src/audio.js` | Klangkulisse mit Web Audio: prozedural, dazu echte Aufnahmen (Rufe, Bachschleife, Einzelschritte) |
+| `src/clips.js`, `sounds/` | Tonausschnitte und Quellenangaben, erzeugt mit `tools/make_sounds.py` aus `sounds/sources.json` |
+| `tools/sound-preview.html` | Abspieler zum Vergleichen: Aufnahme, Original und synthetischer Klang je Ruf |
 | `src/main.js` | Renderer, Licht, Kamera (Orbit, Anflug, Kamerafahrt), Hüttenleben, UI |
 | `server/` | `download.cgi`, `.htaccess`, `robots.txt` für den passwortgeschützten Foto-Download |
 
@@ -172,5 +175,28 @@ flowchart LR
 - Satellitenbild (nur zur Orientierung, nicht eingebettet): Google Maps
 - Fotos: eigene Aufnahmen 2024–2026 als Vorlage, nicht in der Szene eingebettet
 - [three.js](https://threejs.org/) r170 (MIT)
+- Tonaufnahmen: Wikimedia Commons, gekürzt, gefiltert, Lautstärke angeglichen und mono. Die Ausschnitte stehen unter derselben Lizenz wie das Original (siehe auch [`sounds/CREDITS.md`](sounds/CREDITS.md) und den Link „Tonquellen“ in der Szene):
+
+| Klang | Original | Urheber | Lizenz |
+|---|---|---|---|
+| Waldkauz | [Strix aluco - Tawny Owl XC603209.mp3](https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC603209.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
+| Waldkauz | [Strix aluco - Tawny Owl XC500920.mp3](https://commons.wikimedia.org/wiki/File:Strix_aluco_-_Tawny_Owl_XC500920.mp3) | Alvaro Ortiz Troncoso | CC BY-SA 4.0 |
+| Kohlmeise | [Parus major - Great Tit XC541197.mp3](https://commons.wikimedia.org/wiki/File:Parus_major_-_Great_Tit_XC541197.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
+| Buchfink | [Fringilla coelebs - Common Chaffinch XC582029.mp3](https://commons.wikimedia.org/wiki/File:Fringilla_coelebs_-_Common_Chaffinch_XC582029.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
+| Buchfink | [Fringilla coelebs - Common Chaffinch XC108344.mp3](https://commons.wikimedia.org/wiki/File:Fringilla_coelebs_-_Common_Chaffinch_XC108344.mp3) | Alexander Kurthy | CC BY-SA 4.0 |
+| Amsel | [Turdus merula - Common Blackbird XC573899.mp3](https://commons.wikimedia.org/wiki/File:Turdus_merula_-_Common_Blackbird_XC573899.mp3) | Lorenzo | CC BY-SA 4.0 |
+| Amsel | [Turdus merula - Common Blackbird XC466535.mp3](https://commons.wikimedia.org/wiki/File:Turdus_merula_-_Common_Blackbird_XC466535.mp3) | Marie-Lan Taÿ Pamart | CC BY-SA 4.0 |
+| Kolkrabe | [Corvus corax - Northern Raven XC101590.mp3](https://commons.wikimedia.org/wiki/File:Corvus_corax_-_Northern_Raven_XC101590.mp3) | Jonathon Jongsma | CC BY-SA 3.0 |
+| Kolkrabe | [Yellowstone sound library - Common Raven - 001.mp3](https://commons.wikimedia.org/wiki/File:Yellowstone_sound_library_-_Common_Raven_-_001.mp3) | NPS/David Restivo | Public domain |
+| Buntspecht | [Dendrocopos major - Great Spotted Woodpecker XC542957.mp3](https://commons.wikimedia.org/wiki/File:Dendrocopos_major_-_Great_Spotted_Woodpecker_XC542957.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
+| Buntspecht | [Dendrocopos major - Buntspecht - Karausche.wav](https://commons.wikimedia.org/wiki/File:Dendrocopos_major_-_Buntspecht_-_Karausche.wav) | MVmath20 | CC BY-SA 4.0 |
+| Gimpel | [Pyrrhula pyrrhula - Eurasian Bullfinch XC539302.mp3](https://commons.wikimedia.org/wiki/File:Pyrrhula_pyrrhula_-_Eurasian_Bullfinch_XC539302.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
+| Gimpel | [Pyrrhula pyrrhula - Eurasian Bullfinch XC543712.mp3](https://commons.wikimedia.org/wiki/File:Pyrrhula_pyrrhula_-_Eurasian_Bullfinch_XC543712.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
+| Mäusebussard | [Buteo buteo - Common Buzzard XC538277.mp3](https://commons.wikimedia.org/wiki/File:Buteo_buteo_-_Common_Buzzard_XC538277.mp3) | Benoît Van Hecke | CC BY-SA 4.0 |
+| Fuchs (Füchsin) | [FuchsSchreit.mp3](https://commons.wikimedia.org/wiki/File:FuchsSchreit.mp3) | Livlandfahrer | CC BY-SA 4.0 |
+| Wolf | [11wolf.wav](https://commons.wikimedia.org/wiki/File:11wolf.wav) | Data Clock | CC BY 4.0 |
+| Bach | [2024-07-26 Molln (Oberösterreich) Bachlauf plätschert (Krumme Steyerling bei Piesslingerstraße).wav](https://commons.wikimedia.org/wiki/File:2024-07-26_Molln_%28Ober%C3%B6sterreich%29_Bachlauf_pl%C3%A4tschert_%28Krumme_Steyerling_bei_Piesslingerstra%C3%9Fe%29.wav) | DrTrumpet | CC0 |
+| Schritte im Schnee | [Walking through snow.mp3](https://commons.wikimedia.org/wiki/File:Walking_through_snow.mp3) | Lukas Beck | CC BY 4.0 |
+
 
 Mehr Details stehen in [`STATUS.md`](STATUS.md) (Stand, Deployment, offene Punkte) und [`PROMPT.md`](PROMPT.md) (vollständige Beschreibung zum Nachbauen).
