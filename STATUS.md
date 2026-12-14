@@ -93,3 +93,8 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 - Adlerfarn in Herden an Wald-/Lichtungsrändern und Böschung, Sommer grün, Winter hellbraun
 - Eiszapfen tropfen nur noch mit Schnee auf dem Dach; bei Frost frieren sie an (Ofen: ab ca. −1,5 °C, Sonne: ab ca. −5 °C); Ofen taut Dachschnee bei strengem Frost kaum
 - Steuerbox eingeklappt bis auf Uhrzeit und Monat, Hover/Tippen klappt auf
+
+## v1.5 (14.12.2026)
+- Unterholz im 12,5-cm-Raster per Instancing (`src/undergrowth.js`), Standorte aus `world.plants`; Junge Bäume und Totholz bleiben im 25-cm-Gitter
+- Vergleich vorher/nachher in `vergleich/` (lokal, gitignored): +16 % Dreiecke im Sommer, +13 % im Winter, Draw-Calls 51 → 99, Ladezeit gleich, 60 fps
+- Debug: `__shot()` und `__rinfo()`

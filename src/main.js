@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { meshGrid, smoothstep, clamp, lerp, K } from 'voxel';
 import { buildHut } from 'hut';
 import { buildWorld, buildFar, buildMid, inMid, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS, TREE_VARIANTS } from 'world';
+import { plantVariant, PLANT_KINDS, PLANT_VARIANTS, PLANT_SHADOW } from 'undergrowth';
 import { buildShed, buildKlo } from 'outbuildings';
 import { Sky, celestial } from 'sky';
 import { Smoke, Fire, Flakes, Rain, TreePuffs, Fireflies } from 'fx';
@@ -44,6 +45,7 @@ const sky = new Sky(scene);
 // ---------- Materialien ----------
 const matOpaque = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }));
 const matTreeInst = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'inst');   // Fichten per Instancing, biegen sich
+const matPlant = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }));   // Unterholz (12,5 cm) per Instancing: Schnee wie am Boden, keine Baum-Biegung
 const matTreeNear = weatherize(new THREE.MeshLambertMaterial({ vertexColors: true }), 'attr');   // nahe Bäume (Fußpunkt als Attribut)
 const weather = new Weather();
 const snowpack = new SnowPack(scene);
@@ -227,7 +229,7 @@ if (qs.has('view')) {
 }
 
 // ---------- Welt aufbauen ----------
-let worldGroup = null, fx = null, roofGroup = null, hmTex = null, puffSites = [];
+let worldGroup = null, fx = null, roofGroup = null, hmTex = null, puffSites = [], plantStats = null;
 const loading = document.getElementById('loading');
 const loadMsg = document.getElementById('loadmsg');
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -303,6 +305,33 @@ async function build(season) {
       res.opaque.setAttribute('aBase', new THREE.BufferAttribute(base, 1));
       addGeo(group, res, { mat: matTreeNear });
     }
+  }
+  // Unterholz im 12,5-cm-Raster: je Art und Variante ein InstancedMesh (Standorte aus world.plants)
+  {
+    const P = world.plants, cnt = PLANT_KINDS.map(() => new Array(PLANT_VARIANTS).fill(0));
+    const varOf = (i) => Math.floor(P[i + 5] * PLANT_VARIANTS) % PLANT_VARIANTS;
+    for (let i = 0; i < P.length; i += 6) cnt[P[i]][varOf(i)]++;
+    const meshes = PLANT_KINDS.map((kind, k) => cnt[k].map((n, v) => {
+      if (!n) return null;
+      const geo = meshGrid(plantVariant(kind, v, season)).opaque;
+      if (!geo) return null;
+      const im = new THREE.InstancedMesh(geo, matPlant, n);
+      im.castShadow = PLANT_SHADOW[kind]; im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+      group.add(im);
+      return im;
+    }));
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
+    for (let i = 0; i < P.length; i += 6) {
+      const im = meshes[P[i]][varOf(i)];
+      if (!im) continue;
+      q.setFromAxisAngle(up, P[i + 4] * Math.PI / 2);
+      m4.compose(new THREE.Vector3(P[i + 1], P[i + 2] - 0.02, P[i + 3]), q, one);
+      im.setMatrixAt(im.count, m4);
+      const tint = 0.9 + ((P[i + 5] * 7919) % 1) * 0.2;                 // leicht unterschiedliche Helligkeit
+      im.setColorAt(im.count, col.setRGB(tint, tint, tint));
+      im.count++;
+    }
+    plantStats = { plants: P.length / 6, meshes: meshes.flat().filter(Boolean).length };
   }
   const tWorld = performance.now();
 
@@ -409,7 +438,7 @@ async function build(season) {
   state.firePos = world.firePit;
   for (const f of [fx.snow, fx.drift, fx.rain]) f.setHeightmap(hmTex, [-90, -90], 180);
   buildTour();
-  console.info(`[karlshuette] Welt gebaut (${season}) in ${(performance.now() - t0).toFixed(0)} ms, Detailwelt ${(tWorld - t0).toFixed(0)} ms, ${treeCount} Instanz-Bäume, ${world.near.length} Detail-Bäume`);
+  console.info(`[karlshuette] Welt gebaut (${season}) in ${(performance.now() - t0).toFixed(0)} ms, Detailwelt ${(tWorld - t0).toFixed(0)} ms, ${treeCount} Instanz-Bäume, ${world.near.length} Detail-Bäume, Unterholz ${plantStats.plants} Pflanzen in ${plantStats.meshes} Varianten`);
   state.season = season;
   loading.classList.remove('show');
   state.building = false;
@@ -486,6 +515,10 @@ const clock = new THREE.Clock();
 const _seaLit = new THREE.Color(), _seaShade = new THREE.Color(), _c2 = new THREE.Color();
 let elapsed = 0, fpsAcc = 0, fpsN = 0;
 window.__fps = 0;
+// Bildschirmfoto in voller Auflösung direkt nach dem Rendern (für Vorher-nachher-Vergleiche): await __shot() -> PNG-Data-URL
+const shotWait = [];
+window.__shot = () => new Promise((res) => shotWait.push(res));
+window.__rinfo = () => ({ ...renderer.info.render, ...renderer.info.memory });   // Dreiecke, Draw-Calls, Geometrien
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -622,6 +655,7 @@ function loop() {
   if (!ui.slider.matches(':active')) ui.slider.value = h;
 
   renderer.render(scene, camera);
+  if (shotWait.length) { const url = renderer.domElement.toDataURL('image/png'); shotWait.splice(0).forEach((f) => f(url)); }
 }
 
 // ---------- UI ----------

@@ -66,7 +66,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Der Bussard stößt auf Mäuse herab.
   - Erfolg ist selten. Große Beute wird nur außer Sicht im Wald geschlagen, eine gefangene Maus wird davongetragen.
   - Kommt man zu nah, flüchten alle. Im Schnee bleiben Spuren.
-- **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Rippenfarn, Brombeere, Weidenröschen, Totholz. Adlerfarn wächst in Herden an Wald- und Lichtungsrändern und an der Böschung: im Sommer grün und bis 1 m hoch, im Winter hellbraun und dürr, teils umgeknickt, aus dünnem Schnee ragend.
+- **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Rippenfarn, Brombeere, Weidenröschen, Gräser, Blumen, Lupinen, Totholz. Das Unterholz ist feiner gerastert (12,5 cm) als der Boden: eigene Pflanzenmodelle, je Art mehrere Varianten, tausendfach per Instancing verteilt. Adlerfarn wächst in Herden an Wald- und Lichtungsrändern und an der Böschung: im Sommer grün und bis 1 m hoch, im Winter hellbraun und dürr, teils umgeknickt, aus dünnem Schnee ragend.
 - **Klangkulisse** (Web Audio): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Wild, Schritte, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
   - **Echte Aufnahmen**: Die meisten Tierrufe, der Bach (als nahtlose Schleife) und die Schritte im Schnee sind kurze Ausschnitte frei lizenzierter Aufnahmen von Wikimedia Commons (zusammen etwa 0,7 MB, in die Einzeldatei eingebettet). Wind, Regen, Donner, Feuer, Rotkehlchen, Reh und Rotwild bleiben synthetisch. Der Knopf „🎙“ schaltet zwischen Aufnahmen und Synthese um.
 - **Kamera**:
@@ -94,7 +94,7 @@ Im Panel unten links (eingeklappt nur Uhrzeit und Monat; Maus darüber oder Tipp
 
 **URL-Parameter** zum Testen und für Screenshots:
 `t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`, `ton=synth|echt`.
-Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()` und `__fps`.
+Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()`, `__fps`, `__rinfo()` (Dreiecke, Draw-Calls) und `await __shot()` (Bild in voller Auflösung als PNG-Data-URL, für Vorher-nachher-Vergleiche).
 
 ## Starten und bauen
 
@@ -159,6 +159,7 @@ flowchart LR
 | `src/fx.js` | Kaminrauch, Lagerfeuer, Schneeflocken, Schneefegen, Regen, Schnee von Ästen, Glühwürmchen |
 | `src/water.js` | Bachpegel, Eis und Pfützen aus Regen und Schmelzwasser |
 | `src/icicles.js` | Eiszapfen an den Traufen: Wachstum, Tropfen, Abbrechen |
+| `src/undergrowth.js` | Unterholz im 12,5-cm-Raster: Modelle je Art und Jahreszeit (Adlerfarn, Rippenfarn, Brombeere, Weidenröschen, Heidelbeere, Gras, Blumen, Lupinen); Standorte aus `world.plants` |
 | `src/wildlife.js` | Reh, Rotwild, Feldhase, Maus, Fuchs, Wolf, Gimpel/Buchfinken, Eichhörnchen, Bussard: Voxelmodelle, Gangarten, Verhalten, Häufigkeit, Jagd, Spuren |
 | `openspec/specs/` | Anforderungen als OpenSpec-Spezifikationen (`openspec list --specs`) |
 | `src/walk.js` | Zu-Fuß-Modus: Anflug, Steuerung wie Minecraft, Kollision mit den Voxelgittern |

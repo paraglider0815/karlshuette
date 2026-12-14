@@ -6,6 +6,7 @@ import {
   VoxelGrid, K, hash3, rng, noise2, fbm2, clamp, lerp, smoothstep, shade, mixc, vary, snowPass,
 } from 'voxel';
 import { GEO, demAt, LineIndex } from 'geo';
+import { PLANT_KINDS } from 'undergrowth';
 
 // Detailbereich (Voxel 0,25 m): reicht vom Klohäuschen bis zur Wegkreuzung am Schnepfenmoosweg
 export const BOUNDS = { x0: -36, x1: 46, z0: -30, z1: 34 };
@@ -663,37 +664,20 @@ export function buildWorld(season, sites) {
   const occupied = (ix, y, iz) => g.get(ix, y, iz) || tg.get(ix, y, iz);
   const VR = rng(77);
   const leaf = (G, x, y, z, c) => { if (!occupied(x, y, z)) G.set(x, y, z, K.LEAF, c); };
-  // Adlerfarn: Stiel, darüber ein waagrechter, zur Spitze hin abfallender Wedel mit Fiedern zu beiden Seiten.
-  // Sommer grün, 75–100 cm hoch; Winter hellbraun und dürr, niedriger, teils umgeknickt, ragt aber aus dünnem Schnee
-  const BRACKEN_SUMMER = [0x5c8c34, 0x4f8530, 0x6a9a3c], BRACKEN_WINTER = [0xc49a62, 0xb48a52, 0xd2ae78];
-  const brackenFrond = (jx, jz, R) => {
+  // Unterholz als Standortliste (Modelle im 12,5-cm-Raster: src/undergrowth.js, per Instancing in main.js):
+  // je Pflanze Art, x, y (Bodenoberkante), z, Drehung 0..3, Zufall
+  const plants = [], plantCell = new Set();
+  const plant = (kind, jx, jz, R) => {
     const jy = T(jx, jz) + 1;
-    if (occupied(jx, jy, jz)) return false;
-    const bent = winter && R() < 0.35;                                        // umgeknickt: liegt flach
-    const H = winter ? (bent ? 1 : 2 + Math.floor(R() * 2)) : 3 + Math.floor(R() * 2);
-    const L = winter ? 2 + Math.floor(R() * 2) : 3 + Math.floor(R() * 2);
-    const pal = winter ? BRACKEN_WINTER : BRACKEN_SUMMER, col = pal[Math.floor(R() * pal.length)];
-    const a = R() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-    for (let k = 0; k < H; k++) leaf(g, jx, jy + k, jz, vary(winter ? 0x9a7246 : 0x557f2c, 0.1, R()));
-    for (let k = 1; k <= L; k++) {
-      const px = jx + Math.round(ca * k), pz = jz + Math.round(sa * k);
-      const py = Math.max(jy, jy + H - 1 - (k >= L - 1 ? 1 : 0) - (winter && k > 1 ? 1 : 0));
-      const c = vary(col, 0.13, R());
-      leaf(g, px, py, pz, c);
-      if (k < L) {                                                             // Fiedern, zur Spitze hin kürzer
-        const w = k < L - 1 && !bent ? 1 : 0;
-        for (let q = 1; q <= 1 + w; q++) {
-          leaf(g, px + Math.round(-sa * q), py - (q > 1 ? 1 : 0), pz + Math.round(ca * q), vary(col, 0.15, R()));
-          leaf(g, px + Math.round(sa * q), py - (q > 1 ? 1 : 0), pz + Math.round(-ca * q), vary(col, 0.15, R()));
-        }
-      }
-    }
+    if (occupied(jx, jy, jz) || plantCell.has(jx + nx * jz)) return false;
+    plantCell.add(jx + nx * jz);
+    plants.push(PLANT_KINDS.indexOf(kind), g.wx(jx) + S / 2, g.wy(jy), g.wz(jz) + S / 2, Math.floor(R() * 4), R());
     return true;
   };
   const brackenStand = (ix, iz, n, spread, R) => {
     for (let c = 0; c < n; c++) {
       const jx = ix + Math.round((R() - 0.5) * spread), jz = iz + Math.round((R() - 0.5) * spread);
-      if (vegFree(g.wx(jx) + S / 2, g.wz(jz) + S / 2, 0.8)) brackenFrond(jx, jz, R);
+      if (vegFree(g.wx(jx) + S / 2, g.wz(jz) + S / 2, 0.8)) plant('bracken', jx, jz, R);
     }
   };
   const veg = { saplings: 0, young: 0, ferns: 0, bracken: 0, bramble: 0, fireweed: 0, bilberry: 0, logs: 0 };
@@ -711,48 +695,27 @@ export function buildWorld(season, sites) {
       (VR() < 0.4 ? silverFir : spruce)(tg, ix, y, iz, H, H * 0.45 + 0.6, VR, winter);
       bases.push([x, z, g.wy(y), 1]); veg.young++;
     } else if (r < 0.05 && o < 0.5 && vegFree(x, z, 0.6)) {                                   // Rippenfarn (immergrün)
-      const n = 5 + Math.floor(VR() * 3);
-      leaf(g, ix, y, iz, 0x3c6a2e);
-      for (let f = 0; f < n; f++) {
-        const a = (f / n) * Math.PI * 2 + VR() * 0.5, L = 2 + Math.floor(VR() * 2);
-        for (let k = 1; k <= L; k++) leaf(g, ix + Math.round(Math.cos(a) * k), y + (k > 1 && k < L ? 1 : 0), iz + Math.round(Math.sin(a) * k), vary(0x3f6e2f, 0.12, VR()));
-      }
+      plant('ribfern', ix, iz, VR);
       veg.ferns++;
     } else if (r < 0.085 && o > 0.05 && o < 0.75 && vegFree(x, z)) {                          // Adlerfarn-Gruppe
       brackenStand(ix, iz, 4 + Math.floor(VR() * 5), 8, VR);
       veg.bracken++;
     } else if (r < 0.1 && (o > 0.1 && o < 0.7 || slope) && vegFree(x, z, 0.9)) {               // Brombeere
-      const n = 3 + Math.floor(VR() * 3);
-      for (let c = 0; c < n; c++) {
-        const a = VR() * Math.PI * 2, L = 4 + Math.floor(VR() * 4), hm = 2 + VR() * 2;
-        for (let k = 0; k <= L; k++) {
-          const px = ix + Math.round(Math.cos(a) * k * 0.8), pz = iz + Math.round(Math.sin(a) * k * 0.8);
-          const py = T(px, pz) + 1 + Math.round(4 * (k / L) * (1 - k / L) * hm);
-          leaf(g, px, py, pz, vary(0x6a2e3c, 0.12, VR()));
-          if (VR() < 0.45) leaf(g, px, py + 1, pz, winter ? vary(VR() < 0.5 ? 0x4a5a2e : 0x6b3a40, 0.12, VR()) : vary(0x3d6b2c, 0.12, VR()));
-        }
-      }
+      plant('bramble', ix, iz, VR);
+      if (VR() < 0.5) plant('bramble', ix + Math.round((VR() - 0.5) * 6), iz + Math.round((VR() - 0.5) * 6), VR);
       veg.bramble++;
     } else if (r < 0.115 && o > 0.3 && o < 0.85 && vegFree(x, z)) {                            // Weidenröschen
-      for (let c = 0; c < 3 + VR() * 6; c++) {
-        const jx = ix + Math.round((VR() - 0.5) * 6), jz = iz + Math.round((VR() - 0.5) * 6), jy = T(jx, jz) + 1;
-        if (occupied(jx, jy, jz)) continue;
-        const H = 3 + Math.floor(VR() * 3);
-        for (let k = 0; k < H; k++) leaf(g, jx, jy + k, jz, winter ? vary(0x7a5c44, 0.1, VR()) : vary(0x5b7a3a, 0.1, VR()));
-        if (winter) leaf(g, jx, jy + H, jz, vary(0xebe6dc, 0.04, VR()));
-        else for (let k = 0; k < 2; k++) leaf(g, jx, jy + H + k, jz, vary(0xd0589a, 0.1, VR()));
-      }
+      for (let c = 0; c < 1 + VR() * 2; c++) plant('fireweed', ix + Math.round((VR() - 0.5) * 6), iz + Math.round((VR() - 0.5) * 6), VR);
       veg.fireweed++;
     } else if (r < 0.15 && o < 0.35 && vegFree(x, z, 0.8)) {                                   // Heidelbeer-Teppich
       const rad = 3 + VR() * 6;
       for (let dx = -Math.ceil(rad); dx <= rad; dx++) for (let dz = -Math.ceil(rad); dz <= rad; dz++) {
         if (Math.hypot(dx, dz) > rad * (0.7 + 0.3 * hash3(dx, dz, ix))) continue;
         const jx = ix + dx, jz = iz + dz, jy = T(jx, jz) + 1;
-        if (hash3(jx, jz, 41) > (winter ? 0.35 : 0.6) || occupied(jx, jy, jz)) continue;
+        if (((jx | jz) & 1) || hash3(jx, jz, 41) > (winter ? 0.45 : 0.75) || occupied(jx, jy, jz)) continue;   // Sträucher im 50-cm-Abstand
         const tr = trackAt(g.wx(jx), g.wz(jz));
         if (tr && tr.edge < 0.5) continue;
-        leaf(g, jx, jy, jz, winter ? vary(0x4c7434, 0.12, hash3(jx, jz, 42)) : hash3(jx, jz, 43) < 0.06 ? 0x2e3b70 : vary(0x5e8f3a, 0.12, hash3(jx, jz, 42)));
-        if (!winter && hash3(jx, jz, 44) < 0.25) leaf(g, jx, jy + 1, jz, vary(0x6a9a40, 0.1, hash3(jx, jz, 45)));
+        plant('bilberry', jx, jz, VR);
       }
       veg.bilberry++;
     } else if (r < 0.154 && o < 0.4 && beech > 0.45 && vegFree(x, z)) {                        // Totholz mit Moos und Baumpilzen
@@ -770,11 +733,7 @@ export function buildWorld(season, sites) {
       }
       veg.logs++;
     } else if (winter && r < 0.2 && o > 0.15 && o < 0.8 && vegFree(x, z)) {                    // dürres Gras ragt aus dem Schnee
-      for (let c = 0; c < 6; c++) {
-        const jx = ix + Math.round((VR() - 0.5) * 4), jz = iz + Math.round((VR() - 0.5) * 4), jy = T(jx, jz) + 1;
-        const h = 1 + (VR() < 0.4 ? 1 : 0);
-        for (let k = 0; k < h; k++) leaf(g, jx, jy + k, jz, vary(0xb99d5c, 0.12, VR()));
-      }
+      for (let c = 0; c < 5; c++) plant('grass', ix + Math.round((VR() - 0.5) * 4), iz + Math.round((VR() - 0.5) * 4), VR);
     }
   }
 
@@ -817,21 +776,19 @@ export function buildWorld(season, sites) {
   for (let iz = 2; iz < nz - 2; iz++)
     for (let ix = 2; ix < nx - 2; ix++) {
       const x = g.wx(ix), z = g.wz(iz), t = T(ix, iz);
-      if (g.get(ix, t + 1, iz) || tg.get(ix, t + 1, iz)) continue;
+      if (g.get(ix, t + 1, iz) || tg.get(ix, t + 1, iz) || plantCell.has(ix + nx * iz)) continue;
       const tr = trackAt(x, z);
       if ((tr && tr.edge < 0) || (streamAt(x, z)?.d ?? 9) < 0.9) continue;
       if (Math.abs(x) < 4.5 && Math.abs(z) < 3.2) continue;
       const r = GR();
       if (winter) {
-        if (r < 0.003 && z < -5) g.set(ix, t + 1, iz, K.TWIG, vary(0xc2ab7c, 0.1, GR()));
+        if (r < 0.003 && z < -5) plant('grass', ix, iz, GR);
       } else {
         const edge = tr && tr.edge > 0.2 && tr.edge < 1.4;
         if (edge && r < 0.018) {
-          const h = 1 + Math.floor(GR() * 2);
-          for (let k = 1; k <= h; k++) g.set(ix, t + k, iz, K.LEAF, 0x5b8a3a);
-          for (let k = 1; k <= 2; k++) g.set(ix, t + h + k, iz, K.LEAF, vary(GR() < 0.75 ? 0x7a5cc4 : 0xd7b8f0, 0.1, GR()));
-        } else if (r < 0.07 * (0.3 + openness(x, z))) g.set(ix, t + 1, iz, K.LEAF, vary(0x88ad52, 0.12, GR()));
-        else if (r < 0.082 && openness(x, z) > 0.5) g.set(ix, t + 1, iz, K.LEAF, [0xf2d43a, 0xffffff, 0xd94f8a, 0x8a6fd0][Math.floor(GR() * 4)]);
+          plant('lupine', ix, iz, GR);
+        } else if (r < 0.07 * (0.3 + openness(x, z))) plant('grass', ix, iz, GR);
+        else if (r < 0.082 && openness(x, z) > 0.5) plant('flower', ix, iz, GR);
       }
     }
 
@@ -867,7 +824,7 @@ export function buildWorld(season, sites) {
   }
 
   return {
-    grid: g, trees: tg, bases, near, water: new Float32Array(water), bedMask, veg, cover,
+    grid: g, trees: tg, bases, near, water: new Float32Array(water), bedMask, veg, cover, plants: new Float32Array(plants),
     firePit: [FIRE[0], g.wy(T(IX(FIRE[0]), IZ(FIRE[1])) + 1) + 0.05, FIRE[1]],
     groundAt: (x, z) => g.wy(T(IX(x), IZ(z)) + 1),
   };
