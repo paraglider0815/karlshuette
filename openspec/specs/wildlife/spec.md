@@ -66,3 +66,21 @@ Treffen Räuber und Beute aufeinander und besteht eine Jagdbeziehung (Wolf: Rotw
 #### Scenario: Begegnung
 - **WHEN** Beute auf der Lichtung ist
 - **THEN** kann ein passender Räuber dazukommen
+
+### Requirement: Vogel-Population mit Revieren
+Das System SHALL im ganzen Wald mit Baumstandorten Vögel mit Revieren in fester Dichte je Hektar führen, je nach Jahreszeit (Sommer: Buchfink, Amsel, Rotkehlchen, Kohlmeise, Buntspecht; Winter: Kohlmeise, Rotkehlchen, Buntspecht, Kolkrabenpaar; ganzjährig Waldkauz). Jeder Vogel SHALL eine Position in der Szene haben (Singwarte auf einem Baum, Specht am Stamm, Rabe im Flug) und gelegentlich die Warte wechseln. In Kameranähe SHALL er als kleines Voxel-Modell sichtbar sein.
+
+#### Scenario: Amsel auf der Fichtenspitze
+- **WHEN** im Sommer am Morgen eine Amsel in der Nähe singt
+- **THEN** sitzt sie auf der Spitze eines Baums und der Gesang kommt aus dieser Richtung
+
+### Requirement: Wild im ganzen Wald
+Rehe, Rotwild, Fuchs, Feldhasen und ein durchziehender Wolf SHALL ständig im ganzen Wald mit Baumstandorten leben. Jedes Tier SHALL ein Streifgebiet und einen Tagesablauf nach Art haben. Seine Laute SHALL am eigenen Ort erklingen, nach dem Hörmodell gedämpft. Kommt die Kamera zu nah, SHALL es flüchten. Lichtungsbesuche SHALL von diesen Tieren ausgehen: Das Tier läuft an den Lichtungsrand und zieht nach dem Besuch im Wald weiter.
+
+#### Scenario: Reh im Wald zu Fuß
+- **WHEN** man in der Dämmerung zu Fuß im Wald einem Reh zu nahe kommt
+- **THEN** schreckt es und flüchtet, und der Schrecklaut kommt aus seiner Richtung
+
+#### Scenario: Wolf in der Ferne
+- **WHEN** nachts ein Wolf 300 m entfernt durch den Wald zieht und heult
+- **THEN** ist das Heulen leise und dumpf zu hören

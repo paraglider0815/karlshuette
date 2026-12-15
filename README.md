@@ -68,6 +68,25 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Kommt man zu nah, flüchten alle. Im Schnee bleiben Spuren.
 - **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Rippenfarn, Brombeere, Weidenröschen, Gräser, Blumen, Lupinen, Totholz. Das Unterholz ist feiner gerastert (12,5 cm) als der Boden: eigene Pflanzenmodelle, je Art mehrere Varianten, tausendfach per Instancing verteilt. Adlerfarn wächst in Herden an Wald- und Lichtungsrändern und an der Böschung: im Sommer grün und bis 1 m hoch, im Winter hellbraun und dürr, teils umgeknickt, aus dünnem Schnee ragend.
 - **Klangkulisse** (Web Audio): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Wild, Schritte, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
+- **Vögel mit Revieren** (`src/songbirds.js`): Im ganzen Wald (rund 13 ha) leben Vögel in fester Dichte je Hektar, Singvögel bevorzugt an Waldrändern.
+  - Sommer: Buchfink, Amsel, Rotkehlchen, Kohlmeise und Buntspecht.
+  - Winter: Kohlmeise, Rotkehlchen, Buntspecht und ein Kolkrabenpaar im Überflug.
+  - Ganzjährig: Waldkauz.
+
+  Jeder Vogel sitzt auf einer Singwarte (Baumspitze, Specht am Stamm, Kauz in der Krone). Er singt in Strophenfolgen mit Pausen, mit Morgenchor, Abendgesang und Pausen bei Regen, und wechselt ab und zu fliegend den Baum. Modelle entstehen erst in Kameranähe.
+- **Kerze im Klohäuschen**: Ab und zu geht jemand zum Klo, nachts seltener. Im Winter führt die Fußspur hin und zurück.
+  - Ist es dunkel, brennt die Kerze in der Laterne, solange er drin ist, und geht danach wieder aus.
+  - Der Schein ist warm, schwach und flackernd. Ein Lichtkegel nach oben erhellt die Innenwände, das Fenster zeigt nur einen schwachen Abglanz.
+  - Konsole: `__klo` (`__klo.go()` schickt jemanden los).
+- **Wild im ganzen Wald** (`src/forest.js`): Im Wald (±170 m) leben ständig drei Rehgruppen, ein Rotwildrudel, ein Fuchs und zwei Feldhasen. Nachts zieht ab und zu ein Wolf durch.
+  - Jedes Tier hat ein Streifgebiet und einen Tagesablauf: ruhen, umherziehen, äsen.
+  - Kommt die Kamera zu nah, flüchtet es. Reh und Rotwild schrecken dabei.
+  - Es gibt Laute von sich: Die Füchsin bellt in Winternächten, der Wolf heult.
+  - Für einen Lichtungsbesuch läuft ein Tier an den Waldrand und wird dort an `src/wildlife.js` übergeben. Danach zieht es im Wald weiter. Räuber kommen nur zur Beute, wenn einer in der Nähe unterwegs ist.
+  - Modelle gibt es nur bis etwa 90 m um die Kamera.
+- **Tierlaute nach Entfernung** (`src/hearing.js`): Jeder Tierlaut erklingt am Ort des Tiers, mit Panorama nach Blickrichtung.
+  - Er wird leiser (etwa 1/Abstand) und dumpfer (Tiefpass), je weiter das Tier weg ist.
+  - Jenseits der Hörweite der Art ist er stumm, zum Beispiel Maus 15 m, Meise 60 m, Kauz 200 m, Wolf 1 km.
   - **Echte Aufnahmen**: Die meisten Tierrufe, der Bach (als nahtlose Schleife) und die Schritte im Schnee sind kurze Ausschnitte frei lizenzierter Aufnahmen von Wikimedia Commons (zusammen etwa 0,7 MB, in die Einzeldatei eingebettet). Wind, Regen, Donner, Feuer, Rotkehlchen, Reh und Rotwild bleiben synthetisch. Der Knopf „🎙“ schaltet zwischen Aufnahmen und Synthese um.
 - **Kamera**:
   - Zu Fuß durch die Welt, Steuerung wie in Minecraft.
@@ -90,11 +109,11 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 
 **Zu Fuß** (Steuerung wie Minecraft): Nach einem Anflug über die Lichtung steht man vor der Hütte. Klick ins Bild fängt die Maus, `W A S D` laufen, Maus umsehen, `Leertaste` springen, `Shift` schleichen, `Strg` oder zweimal `W` sprinten, `Esc` gibt die Maus frei, `L` schaltet die Stirnlampe (nachts automatisch an). Im Schnee bleiben Fußspuren. Auf Tablet und Smartphone: links ein Joystick zum Laufen (ganz nach vorn = sprinten), rechts wischen zum Umsehen, Knöpfe zum Springen und Schleichen, 🔦 für die Stirnlampe, ✕ zum Beenden.
 
-Im Panel unten links (eingeklappt nur Uhrzeit und Monat; Maus darüber oder Tippen auf die Uhrzeit klappt es auf): Uhrzeit und Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
+Im Panel unten links: Eingeklappt zeigt es nur den **Sonnenbogen**, also die Sonnenhöhe über den Tag mit Horizont, die Sonne zur aktuellen Zeit sowie Auf- und Untergangszeit. Maus darüber oder Tippen auf den Bogen klappt es auf. Aufgeklappt gibt es: Uhrzeit mit Tageszeit, Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
 `t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`, `ton=synth|echt`.
-Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()`, `__fps`, `__rinfo()` (Dreiecke, Draw-Calls) und `await __shot()` (Bild in voller Auflösung als PNG-Data-URL, für Vorher-nachher-Vergleiche).
+Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()`, `__fps`, `__birdStatus()` (Vögel: Rufe gesamt/hörbar, nächste Vögel mit Abstand), `__forestStatus()` (Wild im Wald), `__rinfo()` (Dreiecke, Draw-Calls) und `await __shot()` (Bild in voller Auflösung als PNG-Data-URL, für Vorher-nachher-Vergleiche).
 
 ## Starten und bauen
 
@@ -136,6 +155,9 @@ flowchart LR
   H2O[src/water.js<br/>Bachpegel, Pfützen] --> MAIN
   ICE[src/icicles.js<br/>Eiszapfen] --> MAIN
   WILD[src/wildlife.js<br/>Wild, Vögel, Jagd] --> MAIN
+  BIRDS[src/songbirds.js<br/>Vogel-Reviere] --> MAIN
+  HEAR[src/hearing.js<br/>Hörweite] --> MAIN
+  FOREST[src/forest.js<br/>Wild im Wald] --> WILD
   SKY[src/sky.js<br/>Sonne, Mond, Sterne, Wolken] --> MAIN
   FX[src/fx.js<br/>Rauch, Feuer, Flocken, Regen] --> MAIN
   AUD[src/audio.js<br/>Klangkulisse] --> MAIN
@@ -163,6 +185,9 @@ flowchart LR
 | `src/wildlife.js` | Reh, Rotwild, Feldhase, Maus, Fuchs, Wolf, Gimpel/Buchfinken, Eichhörnchen, Bussard: Voxelmodelle, Gangarten, Verhalten, Häufigkeit, Jagd, Spuren |
 | `openspec/specs/` | Anforderungen als OpenSpec-Spezifikationen (`openspec list --specs`) |
 | `src/walk.js` | Zu-Fuß-Modus: Anflug, Steuerung wie Minecraft, Kollision mit den Voxelgittern |
+| `src/songbirds.js` | Vogel-Population mit Revieren, Singwarten und Gesang nach Tageszeit |
+| `src/forest.js` | Wild im ganzen Wald: Streifgebiete, Tagesablauf, Flucht, Laute, Übergabe an die Lichtung |
+| `src/hearing.js` | Hörmodell für Tierlaute: Lautstärke, Tiefpass und Hörweite nach Entfernung |
 | `src/audio.js` | Klangkulisse mit Web Audio: prozedural, dazu echte Aufnahmen (Rufe, Bachschleife, Einzelschritte) |
 | `src/clips.js`, `sounds/` | Tonausschnitte und Quellenangaben, erzeugt mit `tools/make_sounds.py` aus `sounds/sources.json` |
 | `tools/sound-preview.html` | Abspieler zum Vergleichen: Aufnahme, Original und synthetischer Klang je Ruf |

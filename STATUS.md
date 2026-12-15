@@ -25,7 +25,7 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 - `src/sky.js` – echter Sonnen-/Mondstand für 48,44° N, Himmelsfarben, Sterne, Wolken
 - `src/weather.js` – **Wetter** (Wechsel bei „Auto“ alle 3–10 Szenenstunden): Lagen klar, bewölkt, Schnee/Regen, Nebel, Sturm, Gewitter (nur Sommer); „Auto“ wechselt alle 70–160 s, weiche Übergänge. **Wind** aus WSW mit wandernder Richtung und Böen (bis ca. 20 m/s im Sturm). **Schneedecke** (Neuschnee) wächst bei Schneefall und taut bei Sonne; **Nässe** bei Regen. Shader-Baustein `weatherize()`: frischer Schnee auf freien Oberseiten (Mesher-Attribut `aSky`, unter Dach/Bäumen kein Schnee), dunklere nasse Flächen, Bäume biegen sich im Wind (Instanz-Fichten und nahe Bäume über Fußpunkt-Attribut). Blitze mit Donner (verzögert nach Entfernung). Test: `?weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, Konsole `__weather`
 - `src/snowpack.js` – **Schneedecke mit echter Höhe** (nur Winter): je 25-cm-Feld der Detailzone eine Schneehöhe; Untergrund = höchste freie Oberseite (Gelände, Bänke, Dächer; Dachschnee wird mit dem Dach ausgeblendet; unter Kronen und auf Wasser keine Decke). Wächst bei Schneefall in **Szenenzeit** (bis ca. 4,5 cm/h, Pause = Stillstand, Zeitraffer = schneller), **Verwehungen** im Windschatten (bis 4 m gegen den Wind geprüft, massenerhaltend), Abtrag an windexponierten Stellen ab 7 m/s, Tauen bei Sonne, Dach max. ca. 95 cm (geheiztes Hüttendach taut bei Ofenwärme von unten), sonst max. 1,6 m, läuft am Rand der Detailzone aus. **Fußspuren**: alle 1–3,5 Szenenstunden (7–23 Uhr) geht jemand einen Trampelpfad (Feuerstelle, Klo, Schopf, Bach) und tritt Schritt für Schritt Abdrücke, die danach wieder zuschneien. Darstellung: feste Geometrie, Höhe im Vertex-Shader aus zwei Float-Texturen (6,25-cm-Stufen); Simulation 5×/s, Windschatten 32 Zeilen pro Bild. Konsole: `__snow` (meanCm, maxCm)
-- **Lagerfeuer mit Lebenszyklus** (`fireLife()` in `src/main.js`, Fenster Winter 16:18–22:30, Sommer 19:48–23:54): anzünden (klein, dicker heller Qualm, der tief abzieht) → anwachsen → lodern (ab und zu nachgelegt: kurzes Aufflackern; wenig, dünner, schnell steigender Rauch) → herunterbrennen → **Glut** (pulsierende Glutstücke, rotes Licht, dünne Rauchfäden), die ca. 2,5 Szenenstunden nachglimmt. Phase in der Statuszeile. **Schnee schmilzt am Feuer**: Neuschnee im Umkreis von 2,5 m (`snowpack.setHeatSource`, Stärke nach Flamme + Glut), fester Boden um den Ring ausgetaut (nasse Erde, fleckiger Übergang), keine Schneehauben auf den Ringsteinen
+- **Lagerfeuer mit Lebenszyklus** (`fireLife()` in `src/main.js`, Fenster Winter 16:18–22:30, Sommer 20:30–00:30 MESZ): anzünden (klein, dicker heller Qualm, der tief abzieht) → anwachsen → lodern (ab und zu nachgelegt: kurzes Aufflackern; wenig, dünner, schnell steigender Rauch) → herunterbrennen → **Glut** (pulsierende Glutstücke, rotes Licht, dünne Rauchfäden), die ca. 2,5 Szenenstunden nachglimmt. Phase in der Statuszeile. **Schnee schmilzt am Feuer**: Neuschnee im Umkreis von 2,5 m (`snowpack.setHeatSource`, Stärke nach Flamme + Glut), fester Boden um den Ring ausgetaut (nasse Erde, fleckiger Übergang), keine Schneehauben auf den Ringsteinen
 - **Nachtlicht**: Fensterlicht als Lichtkegel (SpotLight) schräg nach unten ins Freie, damit es nicht durch den Dachüberstand die Stufen des Voxeldachs anstrahlt (Punktlichter werfen keine Schatten); Feuer 8,5 (Reichweite 9 m), Laterne 1,8, Innenlichter von außen gedämpft und nur bei abgenommenem Dach voll
 - **Schneehauben und Abrutschen** (`snowpack.js`): auf erhöhten Flächen (Tisch, Bänke, Steine, Dachränder) an der Kante max. ca. 12 cm, je 25 cm nach innen ca. 20 cm mehr (`cap`); zwischen Bodenfeldern max. ca. 21 cm Höhenunterschied der Schneedecke (`_relax`), Wehen laufen als Hang aus statt als Wand
 - **Dachlawinen** (`snowpack._roofSides`, `avalanche`, `_animSlides`): Dachflächen werden je Dach in Seiten nach Gefällerichtung gruppiert (`__snow.roofGroups`). Ab ca. 20 cm mittlerer Last lösen Wärme (über −1 °C), Sonne, Ofenwärme (Hüttendach) oder Regen zufällig eine ganze Seite, ab ca. 80 cm auch bei Frost. Der Schnee rutscht als Blöcke (je 25-cm-Feld) beschleunigt hangab, fällt über die Traufe, kippt und bleibt als Wall unter der Traufe liegen (Bodenschneedecke); Rauschen beim Abgehen, dumpfer Schlag beim Aufprall; Eiszapfen darunter reißen mit ab; danach 1,5–3,5 Szenenstunden Ruhe je Seite. Test: `__snow.avalanche(1)`, Protokoll `__snow.avLog`
@@ -102,3 +102,28 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 ## v1.5.1 (14.12.2026)
 - Waldkauz: die bisherigen Aufnahmen waren Warn- bzw. Kontaktrufe (klangen nachts wie Singvögel). Ersetzt durch Gesang XC86915 (Alexander Kurthy, CC BY-SA 4.0), Verstärkung 0,5 = Pegel des synthetischen Rufs
 - Vogelrufe seltener: Singvögel ca. 1,6-fach, Specht/Meise/Kolkrabe ähnlich, Waldkauz alle 35–80 s statt 14–32 s, gelandete Vögel seltener
+
+## v1.6 (15.12.2026)
+
+Vögel und Wild im ganzen Wald, Tierlaute nach Entfernung, Kerze im Klo, Sonnenbogen, korrigierte Sonnenzeiten.
+
+- Change `vogelstimmen-ortsgebunden`:
+  - Vogel-Population `src/songbirds.js`: Reviere im ganzen Wald (12,7 ha). Im Sommer 78 Vögel, im Winter 35 plus ein Rabenpaar. Singwarten auf Baumspitzen (nahe Bäume: Spitze im Voxelgitter gesucht, Instanz-Bäume: Höhe der Variante × Skalierung). Strophen und Pausen nach Tageszeit, Warten-Wechsel im Flug, Modelle nur bis 70 m.
+- Hörmodell `src/hearing.js` für alle Tierlaute: Lautstärke etwa 1/Abstand, Tiefpass, Hörweite je Art. Die Zufallsrufe in `audio.js` sind entfernt.
+- Gemessen (Kamera an der Hütte):
+  - Sommer, 5:30 Morgenchor: 12 hörbare Rufe in 30 s.
+  - Sommer, 10 Uhr: 4 in 40 s.
+  - Sommer, 10 Uhr, Kamera 90 m draußen: 3 leise von 64.
+  - Winter, 11 Uhr: Rabenpaar im Überflug.
+  - 60 fps.
+- Change `wild-grosses-gebiet` (`src/forest.js`): Wild lebt ständig im ganzen Wald (±170 m): 3 Rehgruppen, 1 Rotwildrudel, 1 Fuchs, 2 Hasen, Wolf nachts im Durchzug. Lichtungsbesuche über Übergabe (`wildlife.managed`, `reserved`, `pull`, `onGone`, `edgeNear`). Geprüft:
+  - Flucht mit Schrecklaut.
+  - Besuch hin und zurück: zwei Rehe aus dem Wald auf der Lichtung, danach weiter im Wald.
+  - Wolf heult, Fuchs bellt.
+  - Mittags ruhen die Tiere; 60 fps.
+- Change `klo-kerze`: Kerze statt Fensterlicht im Klo (`matCandle`, SpotLight nach oben, damit der Schnee unter dem Häuschen nicht beleuchtet wird). Klogänge in `updateKlo` (main.js); der Klopfad ist aus den zufälligen Spaziergängen in snowpack.js ausgenommen (`skipPath`). Geprüft: dunkel ohne Besuch; Fußweg 28 s, dann brennt die Kerze; 60 fps.
+- Change `sonnenbogen`: Digitaluhr und Monat ersetzt durch einen SVG-Sonnenbogen (`sunArc` in main.js, `#sunarc` in index.html). Die Uhrzeit steht aufgeklappt in `#phase`. Geprüft eingeklappt und aufgeklappt, Winter und Sommer.
+- Sonnenzeiten korrigiert (sky.js `NOON` je Jahreszeit): Die Zeitgleichung hatte das falsche Vorzeichen, und im Sommer fehlte die Sommerzeit. Jetzt Januar ↑ 8:10 / ↓ 17:01 MEZ, Juli ↑ 5:39 / ↓ 21:26 MESZ. Das Sommerfeuer brennt jetzt 20:30–00:30.
+- Offen:
+  - Wanderer (sollen später dieselbe Schicht nutzen).
+  - Specht am Stamm im Bild noch nicht geprüft; die Fernbäume sind grob.

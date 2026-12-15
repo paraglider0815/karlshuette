@@ -24,7 +24,7 @@ function partMesh(mat, nx, ny, nz, V, pivot, fill) {
 const corner = (x, y, z, nx, ny, nz) => (x === 0 || x === nx - 1) + (y === 0 || y === ny - 1) + (z === 0 || z === nz - 1) >= 2;
 
 // ---------- Modelle ----------
-function buildDeer(mat, winter, seed) {
+export function buildDeer(mat, winter, seed) {
   const V = 0.0625, legH = 7;
   const coat = winter ? 0x84705c : 0xa8592f, belly = winter ? 0xa08e7a : 0xc89262, rump = winter ? 0xf0ece4 : 0xe0d0b6, dark = 0x2a2420;
   const v = (c, x, y, z) => vary(c, 0.07, hash3(x + seed, y, z));
@@ -60,7 +60,7 @@ function buildDeer(mat, winter, seed) {
 }
 function shadeLight(c, k) { const f = 1 + k * 0.03; return ((clamp(((c >> 16) & 255) * f, 0, 255) << 16) | (clamp(((c >> 8) & 255) * f, 0, 255) << 8) | clamp((c & 255) * f, 0, 255)) >>> 0; }
 
-function buildFox(mat, winter, seed) {
+export function buildFox(mat, winter, seed) {
   const V = 0.05, legH = 5;
   const coat = winter ? 0xc4622c : 0xc8692f, white = 0xf2ece2, black = 0x2b2320;
   const v = (c, x, y, z) => vary(c, 0.07, hash3(x + seed, y, z));
@@ -102,12 +102,22 @@ function buildFox(mat, winter, seed) {
 }
 
 // Gimpel (Winter) bzw. Buchfink (Sommer): Rumpf, Kopf, Schwanz, zwei Flügel
-function buildFinch(mat, winter, seed) {
+// Farbschemata der kleinen Vogelmodelle; face: Gesicht in Brustfarbe (Gimpel, Rotkehlchen, Waldkauz)
+export const BIRD_COLORS = {
+  gimpel: { back: 0x7c8089, breast: 0xd4573c, cap: 0x1c1c22, wing: 0x23232a, bar: 0xe8e8e8, rump: 0xf0f0f0, beak: 0x222222, face: true },
+  buchfink: { back: 0x8a6a4c, breast: 0xc98e72, cap: 0x6d7f96, wing: 0x2a2624, bar: 0xf2efe6, rump: 0x7d9a5a, beak: 0x9aa3a8 },
+  amsel: { back: 0x1c1b1d, breast: 0x222124, cap: 0x18171a, wing: 0x141316, bar: 0x1c1b1d, rump: 0x1c1b1d, beak: 0xe0a024, tail: 0x111013 },
+  rotkehlchen: { back: 0x7d6a4e, breast: 0xd8722e, cap: 0x7d6a4e, wing: 0x6a5840, bar: 0x7d6a4e, rump: 0x7d6a4e, beak: 0x2a2420, face: true, tail: 0x6a5840 },
+  kohlmeise: { back: 0x6f8a4e, breast: 0xe6cf3c, cap: 0x121214, wing: 0x5b6c7c, bar: 0xeeeeee, rump: 0x7a8f9e, beak: 0x1c1c1c, tail: 0x4e5c6a },
+  specht: { back: 0x15151a, breast: 0xe6e0d4, cap: 0x15151a, wing: 0x15151a, bar: 0xf2f2f2, rump: 0xc8202a, beak: 0x3a3a3a },
+  kauz: { back: 0x7a5a3a, breast: 0xa98760, cap: 0x6e5034, wing: 0x664a2e, bar: 0xb59670, rump: 0x7a5a3a, beak: 0xc8b070, face: true, tail: 0x5e4428 },
+  rabe: { back: 0x0f0f14, breast: 0x121217, cap: 0x0d0d12, wing: 0x0b0b10, bar: 0x101015, rump: 0x0f0f14, beak: 0x18181c, tail: 0x0b0b10 },
+};
+function buildFinch(mat, winter, seed) { return buildBird(mat, BIRD_COLORS[winter ? 'gimpel' : 'buchfink'], seed); }
+/** Kleiner Voxel-Vogel (12 cm lang, für größere Arten skalieren) mit Farbschema aus BIRD_COLORS */
+export function buildBird(mat, C, seed) {
   const V = 0.02;
   const v = (c, x, y, z) => vary(c, 0.05, hash3(x + seed, y, z));
-  const C = winter
-    ? { back: 0x7c8089, breast: 0xd4573c, cap: 0x1c1c22, wing: 0x23232a, bar: 0xe8e8e8, rump: 0xf0f0f0, beak: 0x222222 }   // Gimpel-Männchen
-    : { back: 0x8a6a4c, breast: 0xc98e72, cap: 0x6d7f96, wing: 0x2a2624, bar: 0xf2efe6, rump: 0x7d9a5a, beak: 0x9aa3a8 };  // Buchfink
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   body.add(partMesh(mat, 6, 4, 4, V, [3, 0, 2], (x, y, z) => {
@@ -122,9 +132,9 @@ function buildFinch(mat, winter, seed) {
     if (x === 3) return y === 1 && z === 1 ? C.beak : 0;
     if (y === 2) return x === 0 && z !== 1 ? 0 : C.cap;
     if (x === 2 && y === 1 && z !== 1) return 0x0c0c0c;
-    return winter ? (x === 2 && y === 0 ? C.cap : C.breast) : v(y === 0 ? C.breast : C.cap, x, y, z);
+    return C.face ? (x === 2 && y === 0 ? C.cap : C.breast) : v(y === 0 ? C.breast : C.cap, x, y, z);
   }));
-  const tail = partMesh(mat, 5, 1, 2, V, [5, 0, 1], (x) => (x === 0 ? 0x1c1c1c : C.wing));
+  const tail = partMesh(mat, 5, 1, 2, V, [5, 0, 1], (x) => (x === 0 ? 0x1c1c1c : C.tail ?? C.wing));
   tail.position.set(-2.5 * V, 2 * V, 0); tail.rotation.z = 0.25; body.add(tail);
   const wings = [-1, 1].map((sd) => {
     const w = new THREE.Group();
@@ -226,7 +236,7 @@ function buildSquirrel(mat, winter, seed) {
 }
 
 // Rotwild: deutlich größer als ein Reh, Hirsch mit Geweih (im Winter mit dunkler Halsmähne), Kahlwild ohne
-function buildRed(mat, winter, seed, stag) {
+export function buildRed(mat, winter, seed, stag) {
   const V = 0.0625, legH = 11;
   const coat = winter ? 0x6b5848 : 0x9a5430, belly = winter ? 0x8c7a68 : 0xb07a50, rump = 0xd4bd8a, dark = 0x2a2420;
   const mane = stag && winter ? 0x3e3128 : coat;
@@ -281,7 +291,7 @@ function buildRed(mat, winter, seed, stag) {
 }
 
 // Wolf: grau mit dunklem Sattel, hellen Wangen und Bauch, hängende Rute
-function buildWolf(mat, winter, seed) {
+export function buildWolf(mat, winter, seed) {
   const V = 0.06, legH = 9;
   const coat = winter ? 0x8a8276 : 0x857a68, saddle = 0x4c463e, light = 0xd2c8b6, black = 0x24201c;
   const v = (c, x, y, z) => vary(c, 0.09, hash3(x + seed, y, z));
@@ -324,7 +334,7 @@ function buildWolf(mat, winter, seed) {
 }
 
 // Feldhase: graubraun gesprenkelt, lange Löffel mit schwarzen Spitzen, lange Hinterläufe, Blume oben schwarz
-function buildHare(mat, winter, seed) {
+export function buildHare(mat, winter, seed) {
   const V = 0.032, legH = 3;
   const coat = winter ? 0x8a7a64 : 0x8c6e4c, belly = 0xeee6da, black = 0x1e1a16;
   const v = (c, x, y, z) => vary(c, 0.12, hash3(x + seed, y, z));
@@ -382,7 +392,7 @@ function buildMouse(mat, seed, red) {
 }
 
 // ---------- Ein Tier mit Gangarten ----------
-class Animal {
+export class Animal {
   constructor(model, x, z, env) {
     Object.assign(this, model, { env, x, z, yaw: Math.random() * TAU, phase: 0, speed: 0, gait: 'walk', target: null,
       neckGoal: -0.35, neckLook: 0, task: null, t: 0, alive: true, jump: null });
@@ -464,11 +474,11 @@ class Animal {
 }
 
 // ---------- Kleintiere und Vögel (eigene, einfache Steuerungen) ----------
-const bez = (a, b, c, t) => { const u = 1 - t; return [u * u * a[0] + 2 * u * t * b[0] + t * t * c[0], u * u * a[1] + 2 * u * t * b[1] + t * t * c[1], u * u * a[2] + 2 * u * t * b[2] + t * t * c[2]]; };
-const bezLen = (a, b, c) => { let L = 0, p = a; for (let i = 1; i <= 12; i++) { const q = bez(a, b, c, i / 12); L += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); p = q; } return L; };
+export const bez = (a, b, c, t) => { const u = 1 - t; return [u * u * a[0] + 2 * u * t * b[0] + t * t * c[0], u * u * a[1] + 2 * u * t * b[1] + t * t * c[1], u * u * a[2] + 2 * u * t * b[2] + t * t * c[2]]; };
+export const bezLen = (a, b, c) => { let L = 0, p = a; for (let i = 1; i <= 12; i++) { const q = bez(a, b, c, i / 12); L += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); p = q; } return L; };
 
 function addModel(env, m) { m.root.traverse((o) => { if (o.isMesh) o.frustumCulled = true; }); env.scene.add(m.root); return m; }
-function disposeModel(m) { m.root.removeFromParent(); m.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+export function disposeModel(m) { m.root.removeFromParent(); m.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
 
 /** Ein Fink: fliegt auf einer Kurve, landet, hüpft und pickt, fliegt in eine Baumkrone ab */
 class Finch {
@@ -736,6 +746,10 @@ export class Wildlife {
     this.precip = 0; this.sunAlt = 0;
     this.groundAt = () => 0; this.snowAt = () => -Infinity; this.crust = () => 0; this.stamp = null; this.season = 'winter'; this.bases = []; this.treeSolid = null;
     this.onSound = null;   // (kind, x, y, z)
+    // Revierwild (forest.js): diese Arten kommen aus dem Wald und gehen dorthin zurück
+    this.managed = new Set(); this.reserved = null;
+    this.pull = null;      // (kind, near) → { members } | null: ein Tier aus dem Wald für eine Begegnung holen
+    this.onGone = null;    // (kind, x, z): Tier hat die Lichtung verlassen
     this.log = [];
   }
   setWorld({ groundAt, stamp, snowAt = () => -Infinity, crust = () => 0, season, bases = [], treeSolid = null }) {
@@ -747,7 +761,7 @@ export class Wildlife {
     Object.assign(this, { groundAt, stamp, snowAt, crust, season, bases, treeSolid });
   }
   get herd() { return this.herds.find((H) => H.kind === 'reh') || null; }
-  get busy() { return !!(this.herds.length || this.fox || this.wolf || this.hare || this.mice.length || this.small.length); }
+  get busy() { return !!(this.reserved || this.herds.length || this.fox || this.wolf || this.hare || this.mice.length || this.small.length); }
   _has(kind) {
     if (kind === 'reh' || kind === 'hirsch') return this.herds.some((H) => H.kind === kind);
     if (kind === 'fuchs') return !!this.fox;
@@ -796,6 +810,17 @@ export class Wildlife {
       return d > 6 && d < 35 && (ex * fx + ez * fz) / (d * fl) > 0.35;
     }) || this._edge(from) || [at[0] + fx / fl * 15, at[1] + fz / fl * 15];
   }
+  /** Waldrand möglichst nah an einem Punkt im Wald (Übergabe aus dem Revierwild) */
+  edgeNear(p) {
+    let best = null, bd = 1e9;
+    for (let i = 0; i < 12; i++) { const q = this._edge(); if (q) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; best = q; } } }
+    return best;
+  }
+  /** Lichtungsbesuch möglich (nie zwei Arten gleichzeitig, Pausen zwischen Besuchen) */
+  canVisit(kind) { return !this.busy && this.cool.any <= 0 && (this.cool[kind] ?? 0) <= 0; }
+  /** Punkt einige Meter weiter in den Wald hinein (öffentlich für forest.js) */
+  deepOf(p, dist) { return this._deep(p, dist); }
+
   /** Startpunkt am Waldrand, von dem aus ein Ort frei erreichbar ist (für Begegnungen) */
   _startNear(near) {
     if (!near) return this._edge();
@@ -823,9 +848,9 @@ export class Wildlife {
   // ---------- Erscheinen ----------
   spawn(kind, opts = {}) {
     const near = opts.near, winter = this.season === 'winter';
-    if ((kind === 'reh' || kind === 'hirsch') && !this._has(kind)) return this._spawnHerd(kind);
-    if ((kind === 'fuchs' && !this.fox) || (kind === 'wolf' && !this.wolf)) return this._spawnRover(kind, near);
-    if (kind === 'hase' && !this.hare) return this._spawnHare();
+    if ((kind === 'reh' || kind === 'hirsch') && !this._has(kind)) return this._spawnHerd(kind, opts);
+    if ((kind === 'fuchs' && !this.fox) || (kind === 'wolf' && !this.wolf)) return this._spawnRover(kind, near, opts.from);
+    if (kind === 'hase' && !this.hare) return this._spawnHare(opts.from);
     if (kind === 'maus') return this._spawnMice(near);
     if (kind === 'vogel') {
       const L = this._pick((x, z) => openness(x, z) > 0.5 && Math.hypot(x + 0.3, z - 0.3) > 6);
@@ -880,14 +905,14 @@ export class Wildlife {
     return false;
   }
 
-  _spawnHerd(kind) {
-    const start = this._edge(); if (!start) return false;
+  _spawnHerd(kind, opts = {}) {
+    const start = opts.from ? this.edgeNear(opts.from) : this._edge(); if (!start) return false;
     const deep = this._deep(start), winter = this.season === 'winter';
     const r = Math.random();
     // Rehe meist einzeln; Rotwild: ein Hirsch, zwei Hirsche oder ein Kahlwildrudel (Alttier, Kalb, Schmaltier)
-    const members = kind === 'reh'
+    const members = opts.members || (kind === 'reh'
       ? [{}, ...(r > 0.8 ? [{ s: 0.88 }] : []), ...(r > 0.97 ? [{ s: 0.88 }] : [])]
-      : r < 0.45 ? [{ stag: true }] : r < 0.7 ? [{ stag: true }, { stag: true, s: 0.92 }] : [{}, { s: 0.75 }, ...(Math.random() < 0.6 ? [{ s: 0.9 }] : [])];
+      : r < 0.45 ? [{ stag: true }] : r < 0.7 ? [{ stag: true }, { stag: true, s: 0.92 }] : [{}, { s: 0.75 }, ...(Math.random() < 0.6 ? [{ s: 0.9 }] : [])]);
     const deer = members.map((M, i) => {
       const a = new Animal(kind === 'reh' ? buildDeer(this.mat, winter, i * 13 + 5) : buildRed(this.mat, winter, i * 13 + 5, !!M.stag),
         deep[0] + (Math.random() - 0.5) * 2.5, deep[1] + (Math.random() - 0.5) * 2.5, this._env());
@@ -901,9 +926,9 @@ export class Wildlife {
     return true;
   }
 
-  _spawnRover(kind, near) {
+  _spawnRover(kind, near, from) {
     const wolf = kind === 'wolf', winter = this.season === 'winter';
-    const start = this._startNear(near); if (!start) return false;
+    const start = !near && from ? this.edgeNear(from) : this._startNear(near); if (!start) return false;
     const deep = this._deep(start);
     const a = new Animal(wolf ? buildWolf(this.mat, winter, 9) : buildFox(this.mat, winter, 7), deep[0], deep[1], this._env());
     // Route: über die Lichtung (bei einer Begegnung zuerst dorthin, wo die Beute ist), auf der anderen Seite in den Wald
@@ -924,8 +949,8 @@ export class Wildlife {
     return true;
   }
 
-  _spawnHare() {
-    const start = this._edge(); if (!start) return false;
+  _spawnHare(from) {
+    const start = from ? this.edgeNear(from) : this._edge(); if (!start) return false;
     const deep = this._deep(start, 4);
     const a = new Animal(buildHare(this.mat, this.season === 'winter', 21), deep[0], deep[1], this._env());
     a.goTo(start[0], start[1], 1.2, 'run');
@@ -1060,6 +1085,7 @@ export class Wildlife {
         // geschlagen wird außer Sicht im Wald
         // die Beute ist im Wald verschwunden; der Räuber folgt bis dorthin und noch tiefer hinein
         if (Q.alive) Q.task.s = 'gone';
+        Q.killed = true;
         this.log.push(`${NAME[P.kind]} hat ${NAME[Hn.q.kind]} im Wald geschlagen ${now()}`);
         const q = this._deep([Q.x, Q.z], 6); P.goTo(q[0], q[1], Math.max(4, P.speed), 'run'); T.s = 'deep';
       } else { T.s = 'leave'; this.log.push(`${NAME[Hn.q.kind]} entkommt ${NAME[P.kind]} ${now()}`); }
@@ -1120,6 +1146,7 @@ export class Wildlife {
     }
     if (H.t > H.stay + 300) for (const a of H.deer) a.task.s = 'gone';   // Absicherung: niemand bleibt ewig hängen
     if (H.deer.every((a) => a.task.s === 'gone')) {
+      if (this.onGone) { const a = H.deer.find((d) => !d.killed) || H.deer[0]; this.onGone(H.kind, a.x, a.z, H.deer.filter((d) => d.killed).length); }
       for (const a of H.deer) a.dispose();
       this.cool[H.kind] = red ? 600 + Math.random() * 600 : 240 + Math.random() * 360; this.cool.any = 90 + Math.random() * 120;
       return true;
@@ -1178,6 +1205,7 @@ export class Wildlife {
     F.update(dt, elapsed);
     T.life = (T.life || 0) + dt; if (T.life > 400) T.s = 'gone';
     if (T.s === 'gone') {
+      if (this.onGone) this.onGone(F.kind, F.x, F.z, F.killed ? 1 : 0);
       F.dispose(); this[wolf ? 'wolf' : 'fox'] = null;
       this.cool[F.kind] = wolf ? 1800 + Math.random() * 1800 : 300 + Math.random() * 420; this.cool.any = 90 + Math.random() * 120;
     }
@@ -1232,7 +1260,7 @@ export class Wildlife {
     A.body.position.y += ((A.speed < 0.3 && !(T.up > 0) ? -0.06 : 0) - A.body.position.y) * Math.min(1, dt * 6);
     A.update(dt, elapsed);
     A.life = (A.life || 0) + dt; if (A.life > 300) T.s = 'gone';
-    if (T.s === 'gone') { A.dispose(); this.hare = null; this.cool.hase = 400 + Math.random() * 500; this.cool.any = 90 + Math.random() * 120; }
+    if (T.s === 'gone') { if (this.onGone) this.onGone('hase', A.x, A.z, A.killed ? 1 : 0); A.dispose(); this.hare = null; this.cool.hase = 400 + Math.random() * 500; this.cool.any = 90 + Math.random() * 120; }
   }
 
   _updateMice(dt, elapsed, camPos) {
@@ -1300,7 +1328,14 @@ export class Wildlife {
     if (this.cool.enc > 0) return;
     const E = (rate, kind, near) => {
       if (this._has(kind) || Math.random() >= dt / rate) return;
-      if (this.spawn(kind, { near })) this.cool.enc = 120;
+      let members;
+      if (this.managed.has(kind)) {                     // nur wenn so ein Tier gerade im Wald unterwegs ist
+        const P = this.pull ? this.pull(kind, near) : null;
+        if (!P) return;
+        members = P.members;
+      }
+      if (this.spawn(kind, { near, members })) this.cool.enc = 120;
+      else if (this.managed.has(kind) && this.onGone) this.onGone(kind, null, null);   // zurück an den alten Platz im Wald
     };
     const m = this.mice.find((x) => x.s === 'run' && !x.hunted);
     if (m) { if (dusk) E(150, 'fuchs', [m.x, m.z]); else if (sunAlt > 10 && dry > 0.7) E(winter ? 240 : 120, 'bussard', [m.x, m.z]); }
@@ -1335,7 +1370,7 @@ export class Wildlife {
       };
       // selten, und nie zwei Arten gleichzeitig (außer bei einer Jagdbegegnung)
       if (!this.busy && this.cool.any <= 0) {
-        for (const k in RATE) if (this.cool[k] <= 0 && act[k] > 0 && Math.random() < dt / RATE[k] * act[k] && this.spawn(k)) break;
+        for (const k in RATE) if (!this.managed.has(k) && this.cool[k] <= 0 && act[k] > 0 && Math.random() < dt / RATE[k] * act[k] && this.spawn(k)) break;
       }
       this._encounters(dt, dusk, night, sunAlt, dry, winter);
     }

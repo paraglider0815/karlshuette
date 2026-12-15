@@ -4,7 +4,10 @@ import { rng, clamp, lerp, smoothstep } from 'voxel';
 import { realDirToScene } from 'geo';
 
 const LAT = 48.4366 * Math.PI / 180;
-const NOON = 12 + (15 - 8.271) / 15 - 0.15; // wahre Ortszeit (MEZ), inkl. Zeitgleichung grob
+// Wahrer Mittag in Uhrzeit: Längenkorrektur (15° − 8,27° = 27 min) plus Zeitgleichung
+// (Mitte Januar +9 min, Mitte Juli +6 min, d. h. die Sonne ist spät); im Juli gilt Sommerzeit (MESZ, +1 h).
+// Ergebnis: Januar 12:36 MEZ, Juli 13:33 MESZ; Auf-/Untergang (−0,83°) Januar 8:10/17:01, Juli 5:39/21:26.
+const NOON = { winter: 12 + (15 - 8.271) / 15 + 9.2 / 60, summer: 13 + (15 - 8.271) / 15 + 6.0 / 60 };
 
 function dirFrom(hourAngle, decl) {
   const sinAlt = Math.sin(LAT) * Math.sin(decl) + Math.cos(LAT) * Math.cos(decl) * Math.cos(hourAngle);
@@ -19,7 +22,7 @@ function dirFrom(hourAngle, decl) {
 
 export function celestial(hours, season) {
   const decl = (season === 'winter' ? -20.6 : 21.8) * Math.PI / 180;
-  const H = (hours - NOON) * 15 * Math.PI / 180;
+  const H = (hours - NOON[season === 'winter' ? 'winter' : 'summer']) * 15 * Math.PI / 180;
   const sun = dirFrom(H, decl);
   const moon = dirFrom(H + Math.PI - 0.35, -decl * 0.9); // ungefähr Vollmond
   return { sun, moon };

@@ -14,6 +14,9 @@ import { Soundscape } from 'audio';
 import { Hydro } from 'water';
 import { Icicles } from 'icicles';
 import { Wildlife } from 'wildlife';
+import { Songbirds } from 'songbirds';
+import { hearing } from 'hearing';
+import { ForestWild } from 'forest';
 import { Walker } from 'walk';
 
 // ---------- Renderer / Szene ----------
@@ -53,12 +56,23 @@ const fogSea = new FogSea(scene);
 const hydro = new Hydro();
 const icicles = new Icicles(scene);
 const wildlife = new Wildlife(scene, matOpaque);
+const birds = new Songbirds(scene, matOpaque);
+const forest = new ForestWild(scene, matOpaque, wildlife);
 const walker = new Walker(camera, canvas);
-const matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffa24c, emissiveIntensity: 0 });
-matGlass.onBeforeCompile = (sh) => {
+const glassEmit = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace(
     'vec3 totalEmissiveRadiance = emissive;',
     'vec3 totalEmissiveRadiance = emissive * (0.55 + 1.1 * vColor.r);');
+};
+const matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffa24c, emissiveIntensity: 0 });
+matGlass.onBeforeCompile = glassEmit;
+// Klohäuschen: Kerze in der Laterne, eigener (schwacher, flackernder) Schein für Laterne und Fenster
+// Laternenglas (warm, r ≫ b) leuchtet, das bläuliche Fenster bekommt nur einen schwachen Abglanz
+const matCandle = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xff8a30, emissiveIntensity: 0 });
+matCandle.onBeforeCompile = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace(
+    'vec3 totalEmissiveRadiance = emissive;',
+    'vec3 totalEmissiveRadiance = emissive * clamp((vColor.r - vColor.b) * 6.0, 0.12, 1.6);');
 };
 const matWater = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.82, emissive: 0x9fc6dc, emissiveIntensity: 0.05 });
 
@@ -157,6 +171,29 @@ function tourPose(time) {
 window.__tour = { TOUR, pose: (s) => tourPose(s), get total() { return tourTotal; }, at: (i) => tourDur.slice(0, i).reduce((a, b) => a + b, 0) };
 
 const _v = new THREE.Vector3();
+
+// ---------- Klogänge: Kerze brennt nur, solange im Dunkeln jemand auf dem Klo ist ----------
+const klo = { s: 'idle', next: 0.3, rest: 0, t: 0, lit: 0, light: null, path: null, walkT: 27, visits: 0,
+  go() { this.next = 0; this.rest = 0; } };
+function updateKlo(dt, dh, h, sunAlt, winter, elapsed) {
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const walk = (pts) => { if (winter && snowpack.mesh && !snowpack.walker && dh > 0) snowpack.walker = { pts, seg: 0, s: 0, step: 0 }; };
+  if (klo.s === 'idle') {
+    klo.next -= dh; klo.rest -= dt;
+    if (klo.next <= 0 && klo.rest <= 0 && !state.building) {
+      klo.s = 'go'; klo.t = klo.walkT; klo.visits++; walk(klo.path);
+      klo.next = h > 6 && h < 23.5 ? rnd(1, 3) : rnd(3, 6);         // nachts seltener
+    }
+  } else if (klo.s === 'go') { klo.t -= dt; if (klo.t <= 0) { klo.s = 'in'; klo.t = rnd(25, 45); } }
+  else if (klo.s === 'in') { klo.t -= dt; if (klo.t <= 0) { klo.s = 'back'; klo.t = klo.walkT; walk([...klo.path].reverse()); } }
+  else if (klo.s === 'back') { klo.t -= dt; if (klo.t <= 0) { klo.s = 'idle'; klo.rest = 40; } }
+  // anzünden (kurz), auslöschen (schnell); Kerzenflackern unruhiger als das Feuer
+  const want = klo.s === 'in' && sunAlt < 1 ? 1 : 0;
+  klo.lit += (want - klo.lit) * Math.min(1, dt * (want ? 1.2 : 5));
+  const fl = 0.82 + 0.1 * Math.sin(elapsed * 11.3) + 0.06 * Math.sin(elapsed * 27.1 + 1.3) + 0.04 * Math.sin(elapsed * 4.7);
+  matCandle.emissiveIntensity = klo.lit * 0.6 * fl;
+  if (klo.light) klo.light.intensity = klo.lit * 1.2 * fl;
+}
 function updateCamera(dt, elapsed) {
   const idle = performance.now() - orbit.lastInput > 10000;
   if (state.intro >= 0 && !idle) state.intro = -1;          // Nutzer greift ein: Anflug beenden
@@ -234,9 +271,9 @@ const loading = document.getElementById('loading');
 const loadMsg = document.getElementById('loadmsg');
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-function addGeo(group, res, { cast = true, receive = true, mat = matOpaque } = {}) {
+function addGeo(group, res, { cast = true, receive = true, mat = matOpaque, glass = matGlass } = {}) {
   if (res.opaque) { const m = new THREE.Mesh(res.opaque, mat); m.castShadow = cast; m.receiveShadow = receive; group.add(m); }
-  if (res.glass) { const m = new THREE.Mesh(res.glass, matGlass); m.receiveShadow = receive; group.add(m); }
+  if (res.glass) { const m = new THREE.Mesh(res.glass, glass); m.receiveShadow = receive; group.add(m); }
   if (res.water) { const m = new THREE.Mesh(res.water, matWater); m.receiveShadow = true; group.add(m); }
 }
 
@@ -260,7 +297,7 @@ async function build(season) {
   const world = buildWorld(season, sites);
   const outb = [buildShed(season, SHED.c, world.groundAt), buildKlo(season, KLO.c, world.groundAt)];
   for (const b of outb) {
-    addGeo(group, meshGrid(b.grid, { occluders: [b.roof] }));
+    addGeo(group, meshGrid(b.grid, { occluders: [b.roof] }), { glass: b.candle ? matCandle : matGlass });
     addGeo(roofGroup, meshGrid(b.roof));
   }
   // Schneedecke mit echter Höhe (nur Winter)
@@ -369,9 +406,11 @@ async function build(season) {
     s.mat = Float32Array.from(m4.elements); s.lod = -1; s.y = heightAt(s.x, s.z) + 8;
     perVar[s.vi]++;
   }
+  const varH = [];
   const lodMeshes = TREE_LODS.map((L) => perVar.map((n, v) => {
     if (!n) return null;
-    const im = new THREE.InstancedMesh(meshGrid(treeVariant(v, L.voxel, season).grid).opaque, matTreeInst, n);
+    const tv = treeVariant(v, L.voxel, season); varH[v] ??= tv.height;
+    const im = new THREE.InstancedMesh(meshGrid(tv.grid).opaque, matTreeInst, n);
     im.count = 0; im.castShadow = L.cast; im.receiveShadow = true; im.frustumCulled = false;
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(im);
@@ -380,6 +419,23 @@ async function build(season) {
   treeLod = { inst, meshes: lodMeshes, t: -1 };
   updateTreeLod(camera.position, true);
   const treeCount = inst.length;
+  // Vögel: Reviere im ganzen Wald; Singwarte auf der Baumspitze (nahe Bäume: im Voxelgitter gesucht)
+  {
+    const t = world.trees;
+    const topOf = (s) => {
+      if (!s.mat) {                                        // Baum im Detailgitter
+        const g0 = heightAt(s.x, s.z);
+        for (let y = g0 + 30; y > g0 + 1; y -= t.sy) if (t.get(t.vx(s.x), t.vy(y), t.vz(s.z))) return t.wy(t.vy(y) + 1);
+        return g0 + 10 + s.s * 9;
+      }
+      const sc = s.young ? 0.35 + s.s * 0.2 : 0.72 + s.s * 0.5;
+      return heightAt(s.x, s.z) - 0.1 + (varH[s.vi] ?? 18) * sc;
+    };
+    birds.setWorld({ sites, season, topOf, trunkR: (s) => (s.young ? 0.12 : 0.22 + 0.15 * s.s), groundAt: heightAt });
+    // Revierwild im ganzen Wald (Lichtungsbesuche übernimmt wildlife.js)
+    forest.setWorld({ sites, season, groundAt: (x, z) => heightAt(x, z), stamp: (x, z, k) => snowpack.stamp(x, z, k),
+      snowAt: (x, z, k) => (inInner(x, z, 1) ? snowpack.surfaceAt(x, z, k) : -Infinity), crust: () => (season === 'winter' ? snowpack.crustVis : 0) });
+  }
 
   // Zu-Fuß-Modus: Kollision mit den Voxelgittern; Stämme der Instanz-Bäume als Zylinder
   {
@@ -436,6 +492,12 @@ async function build(season) {
     };
   }
   state.firePos = world.firePit;
+  // Kerzenlicht als breiter Kegel nach oben: Wände und Dach innen, nicht der Schnee unter dem Häuschen (ohne Schatten)
+  if (!klo.light) { klo.light = new THREE.SpotLight(0xff9440, 0, 1.8, 1.45, 0.6, 2); scene.add(klo.light, klo.light.target); }
+  klo.light.position.set(...outb[1].candle);
+  klo.light.target.position.set(outb[1].candle[0], outb[1].candle[1] + 1, outb[1].candle[2]);
+  klo.path = FOOTPATHS[1]; snowpack.skipPath = FOOTPATHS[1];
+  klo.walkT = FOOTPATHS[1].reduce((L, p, i, a) => L + (i ? Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) : 0), 0) / 1.3;
   for (const f of [fx.snow, fx.drift, fx.rain]) f.setHeightmap(hmTex, [-90, -90], 180);
   buildTour();
   console.info(`[karlshuette] Welt gebaut (${season}) in ${(performance.now() - t0).toFixed(0)} ms, Detailwelt ${(tWorld - t0).toFixed(0)} ms, ${treeCount} Instanz-Bäume, ${world.near.length} Detail-Bäume, Unterholz ${plantStats.plants} Pflanzen in ${plantStats.meshes} Varianten`);
@@ -487,12 +549,40 @@ function phaseName(h, alt) {
 const fmt = (h) => { const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 60); return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
 
 const ui = {
-  clock: document.getElementById('clock'), phase: document.getElementById('phase'), slider: document.getElementById('time'),
-  play: document.getElementById('play'), month: document.getElementById('month'), wx: document.getElementById('wx'),
+  phase: document.getElementById('phase'), slider: document.getElementById('time'),
+  play: document.getElementById('play'), wx: document.getElementById('wx'),
+};
+// Sonnenbogen statt Uhr: Sonnenhöhe über 24 h (x = Uhrzeit, y = Höhe), Horizont bei y = 32, Auf- und Untergang darunter
+const sunArc = {
+  sun: document.getElementById('saSun'), season: null,
+  x: (h) => 4 + (h / 24) * 176,
+  y: (alt) => 32 - alt * (alt > 0 ? 0.42 : 0.26),
+  build(season) {
+    if (this.season === season) return;
+    this.season = season;
+    const alt = (h) => celestial(h, season).sun.alt, pts = [];
+    for (let i = 0; i <= 96; i++) pts.push(`${this.x(i / 4).toFixed(1)} ${this.y(alt(i / 4)).toFixed(1)}`);
+    const d = 'M' + pts.join(' L');
+    document.getElementById('saDayC').setAttribute('d', d);
+    document.getElementById('saNightC').setAttribute('d', d);
+    // Auf- und Untergang: Vorzeichenwechsel der Sonnenhöhe
+    let rise = null, set = null, prev = alt(0) + 0.833;
+    for (let h = 0.01; h <= 24; h += 0.01) { const a = alt(h) + 0.833; if (prev < 0 && a >= 0) rise = h; if (prev >= 0 && a < 0) set = h; prev = a; }   // oberer Sonnenrand mit Lichtbrechung
+    for (const [id, h, sym] of [['saRise', rise, '↑'], ['saSet', set, '↓']]) {
+      const t = document.getElementById(id);
+      t.textContent = h === null ? '' : `${sym} ${fmt(h)}`;
+      t.setAttribute('x', h === null ? -99 : Math.max(22, Math.min(162, this.x(h))).toFixed(1));
+    }
+  },
+  update(h, alt) {
+    this.sun.setAttribute('cx', this.x(h).toFixed(1));
+    this.sun.setAttribute('cy', Math.max(3, Math.min(52, this.y(alt))).toFixed(1));
+    this.sun.classList.toggle('below', alt < 0);
+  },
 };
 // Lagerfeuer im Lauf des Abends: anzünden (klein, viel Rauch) → anwachsen → lodern (ab und zu nachgelegt)
 // → herunterbrennen → Glut, die noch ca. 2,5 Szenenstunden nachglimmt
-const FIRE_WIN = { winter: [16.3, 22.5], summer: [19.8, 23.9] }, EMBER_H = 2.5;
+const FIRE_WIN = { winter: [16.3, 22.5], summer: [20.5, 0.5] }, EMBER_H = 2.5;   // Sommer: Uhrzeit in MESZ
 function fireLife(h, winter) {
   const [a, b] = FIRE_WIN[winter ? 'winter' : 'summer'];
   const L = (b - a + 24) % 24, t = (h - a + 24) % 24;
@@ -545,6 +635,7 @@ function loop() {
   weather.update(state.building ? 0 : dt, state.season, sun.alt, dh);
   snowpack.sunDir = sun.alt > -1.6 ? sun.dir : moon.dir;
   snowpack.update(dt, dh, weather, winter, sun.alt, h, state.cut > 0.5);
+  updateKlo(dt, dh, h, sun.alt, winter, elapsed);
   weather.snow = winter ? clamp(snowpack.meanCm / 18, 0, 1) : 0;   // Schnee auf Ästen und im Fernbereich
   // Schnee auf den Ästen: wächst bei Schneefall (Szenenzeit), Wind schüttelt ihn schnell ab (Echtzeit), Sonne/Tauwetter lassen ihn tauen
   {
@@ -563,6 +654,8 @@ function loop() {
   icicles.update(dt, dh, weather, winter, sun.alt, heat, state.cut > 0.5, snowpack.roofCm);
   wildlife.precip = W.precip;
   if (!state.building) wildlife.update(dt, elapsed, h, sun.alt, camera.position, state.paused);
+  if (!state.building) birds.update(dt, h, sun.alt, W.precip, camera.position);
+  if (!state.building) forest.update(dt, elapsed, sun.alt, camera.position, state.paused);
   const wind = windFx.copy(weather.wind).multiplyScalar(0.12);   // für Rauch und Feuer (gedämpft)
 
   // Licht
@@ -650,8 +743,9 @@ function loop() {
     + (weather.rime > 0.15 ? ' · Raureif' : '') + (W.sea > 0.5 ? ' · Nebelmeer im Tal' : '') + (weather.wet > 0.15 ? ' · nass' : '');
 
   // UI
-  ui.clock.textContent = fmt(h);
-  ui.phase.textContent = phaseName(h, sun.alt);
+  sunArc.build(state.season);
+  sunArc.update(h, sun.alt);
+  ui.phase.textContent = `${fmt(h)} · ${phaseName(h, sun.alt)}`;
   if (!ui.slider.matches(':active')) ui.slider.value = h;
 
   renderer.render(scene, camera);
@@ -668,7 +762,6 @@ document.querySelectorAll('#speed button').forEach((b) => b.addEventListener('cl
 document.querySelectorAll('#season button').forEach((b) => b.addEventListener('click', async () => {
   if (state.building || b.dataset.v === state.season) return;
   document.querySelectorAll('#season button').forEach((x) => x.classList.toggle('on', x === b));
-  ui.month.textContent = b.dataset.v === 'winter' ? 'Januar' : 'Juli';
   syncWeatherUi(b.dataset.v);
   await build(b.dataset.v);
 }));
@@ -696,15 +789,24 @@ weather.onThunder = (vol, dist) => sound.thunder(vol, dist);
 window.__weather = weather; window.__snow = snowpack;
 window.__hydro = hydro; window.__ice = icicles; window.__wild = wildlife;
 // Klang für Wild und Eis: Lautstärke nach Entfernung, Panorama nach Blickrichtung
+// Tierlaute nach hearing.js (leiser und dumpfer mit der Entfernung, jenseits der Hörweite stumm), sonst (Eis, Schnee) quadratisch gedämpft
 const placeSound = (kind, base, x, y, z) => {
-  const p = _v.set(x, y, z), d = camera.position.distanceTo(p);
-  sound.animal(kind, base / (1 + (d / 14) ** 2), sound.active ? sound._view(camera, p).pan : 0);
+  if (!sound.active) return false;
+  const p = _v.set(x, y, z), d = camera.position.distanceTo(p), pan = sound._view(camera, p).pan;
+  const hr = hearing(kind, d, base);
+  if (!hr) { sound.animal(kind, base / (1 + (d / 14) ** 2), pan); return true; }
+  if (hr.vol < 0.004) return false;
+  if (sound.isBird(kind)) sound.bird(kind, hr.vol, pan, hr.lp); else sound.animal(kind, hr.vol, pan, hr.lp);
+  return true;
 };
-const WILD_VOL = { fox: 0.5, finch: 0.25, flutter: 0.35, buzzard: 0.9, squirrel: 0.35, howl: 1, stagbark: 0.8, squeak: 0.3 };
-wildlife.onSound = (kind, x, y, z) => placeSound(kind, WILD_VOL[kind] ?? 0.6, x, y, z);
+wildlife.onSound = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
+birds.onCall = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
+forest.onSound = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
 icicles.onBreak = (x, y, z, len) => placeSound('clink', 0.15 + len * 0.8, x, y, z);
 snowpack.onSound = (kind, x, y, z) => placeSound(kind, kind === 'thump' ? 0.9 : 0.7, x, y, z);
 snowpack.onAvalanche = (x0, z0, x1, z1) => icicles.breakIn(x0, z0, x1, z1);
+window.__birds = birds; window.__birdStatus = () => birds.status(camera.position);
+window.__klo = klo; window.__forest = forest; window.__forestStatus = () => forest.status(camera.position);
 // Ton: Browser erlauben Audio erst nach einer Nutzeraktion
 const soundBtn = document.getElementById('sound'), soundCta = document.getElementById('soundcta');
 const syncSound = () => {
@@ -901,7 +1003,6 @@ window.__sound = sound;
 
 // Start
 document.querySelectorAll('#season button').forEach((x) => x.classList.toggle('on', x.dataset.v === state.season));
-ui.month.textContent = state.season === 'winter' ? 'Januar' : 'Juli';
 syncWeatherUi(state.season);
 if (state.paused) { ui.play.textContent = '▶'; }
 build(state.season).then(() => { clock.getDelta(); });

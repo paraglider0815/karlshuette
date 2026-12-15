@@ -59,7 +59,7 @@ export class Soundscape {
   }
 
   /** Ruf als Aufnahme abspielen; false, wenn keine vorhanden (dann synthetisch) */
-  _clip(kind, vol, pan) {
+  _clip(kind, vol, pan, lp = 0) {
     if (!this.real) return false;
     const list = this.clipBufs[kind];
     if (!list || !list.length) return false;
@@ -67,7 +67,7 @@ export class Soundscape {
     const ctx = this.ctx, t = ctx.currentTime + 0.03;
     const src = ctx.createBufferSource(); src.buffer = c.buf;
     src.playbackRate.value = rand(0.97, 1.03);                     // kleine Variation, damit Wiederholungen weniger auffallen
-    const v = this._voice(pan, vol * c.gain * 1.6);
+    const v = this._voice(pan, vol * c.gain * 1.6, lp);
     if (c.segs) {                                                  // ein einzelner Abschnitt (z. B. ein Schritt), weich ausgeblendet
       const [s0, d] = c.segs[Math.floor(Math.random() * c.segs.length)];
       const env = ctx.createGain();
@@ -176,9 +176,13 @@ export class Soundscape {
   }
 
   // --- Einzelereignisse ---
-  _voice(pan, vol) {
+  /** Stimme: Lautstärke, Panorama und optional Tiefpass (Entfernung dämpft die Höhen) */
+  _voice(pan, vol, lp = 0) {
     const ctx = this.ctx; const p = ctx.createStereoPanner(); p.pan.value = clamp(pan, -1, 1);
-    const g = ctx.createGain(); g.gain.value = vol; g.connect(p).connect(this.master); return g;
+    const g = ctx.createGain(); g.gain.value = vol;
+    if (lp > 0 && lp < 17000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.5; g.connect(f).connect(p); }
+    else g.connect(p);
+    p.connect(this.master); return g;
   }
   _tone(dest, t, f0, f1, dur, vol, type = 'sine', vib = 0) {
     const ctx = this.ctx; const o = ctx.createOscillator(); o.type = type;
@@ -195,10 +199,12 @@ export class Soundscape {
     s.connect(fl).connect(g).connect(dest); s.start(t, Math.random() * 2, dur + 0.05);
   }
 
-  bird(kind, vol) {
+  /** Vogelruf; pan und lp (Tiefpass in Hz) kommen vom Ort des Vogels (songbirds.js) */
+  bird(kind, vol, pan = rand(-0.9, 0.9), lp = 0) {
+    if (!this.active) return;
     this.events[kind] = (this.events[kind] || 0) + 1;
-    if (this._clip(kind, vol, rand(-0.9, 0.9))) return;
-    const t = this.ctx.currentTime + 0.05, d = this._voice(rand(-0.9, 0.9), vol);
+    if (this._clip(kind, vol, pan, lp)) return;
+    const t = this.ctx.currentTime + 0.05, d = this._voice(pan, vol, lp);
     if (kind === 'tit') {                     // Kohlmeise "zi-zi-bä"
       const n = 2 + Math.floor(rand(0, 3));
       for (let i = 0; i < n; i++) { const s = t + i * 0.32; this._tone(d, s, 7200, 6900, 0.09, 0.35); this._tone(d, s + 0.13, 4600, 4300, 0.13, 0.32); }
@@ -236,11 +242,14 @@ export class Soundscape {
   }
 
   /** Wild und Eis: 'bark' Rehbock schreckt, 'fox' Füchsin bellt (Ranzzeit), 'clink' Eiszapfen zerspringt, 'drip' Tropfen */
-  animal(kind, vol, pan = 0) {
+  /** Laute, die bird() erzeugt (alle anderen über animal()) */
+  isBird(kind) { return ['tit', 'chaffinch', 'blackbird', 'robin', 'raven', 'woodpecker', 'owl', 'snowplop'].includes(kind); }
+
+  animal(kind, vol, pan = 0, lp = 0) {
     if (!this.active || vol < 0.003) return;
     this.events[kind] = (this.events[kind] || 0) + 1;
-    if (this._clip(kind, vol, pan)) return;
-    const ctx = this.ctx, t = ctx.currentTime + 0.03, d = this._voice(pan, vol);
+    if (this._clip(kind, vol, pan, lp)) return;
+    const ctx = this.ctx, t = ctx.currentTime + 0.03, d = this._voice(pan, vol, lp);
     if (kind === 'bark') {                      // heiseres "böö … böö"
       const n = 2 + Math.floor(rand(0, 3));
       for (let i = 0; i < n; i++) {
@@ -431,23 +440,7 @@ export class Soundscape {
     if (crick > 0.01) for (const c of this.crickets)
       if (Math.random() < 0.06) { c.env.gain.setTargetAtTime(1, now, 0.02); c.env.gain.setTargetAtTime(0, now + rand(0.15, 0.4), 0.03); }
 
-    // Vögel und andere Ereignisse
-    const birdVol = 0.2 * (0.45 + 0.55 * near);
-    if (!winter) {
-      const morning = s.hours < 12;
-      const chorus = morning ? sstep(-8, -1, s.sunAlt) * (1 - sstep(10, 25, s.sunAlt)) : 0;
-      const rate = day * (0.35 + 1.6 * chorus) + chorus * 0.6;
-      if (rate > 0.05 && this._due('bird', now, 2 / rate, 7 / rate)) {
-        const k = ['chaffinch', 'blackbird', 'tit', 'robin', 'blackbird', 'chaffinch'][Math.floor(rand(0, 6))];
-        this.bird(k, birdVol);
-      }
-      if (day > 0.5 && this._due('wood', now, 40, 90)) this.bird('woodpecker', birdVol * 0.8);
-    } else {
-      if (day > 0.4 && this._due('tit', now, 7, 18)) this.bird(Math.random() < 0.75 ? 'tit' : 'robin', birdVol * 0.8);
-      if (day > 0.4 && this._due('raven', now, 30, 70)) this.bird('raven', birdVol * 0.9);
-      if (this._due('plop', now, 5, 14 - 6 * this.gust)) this.bird('snowplop', 0.12 * (0.4 + 0.6 * near));
-      if (day > 0.6 && this._due('wood', now, 80, 180)) this.bird('woodpecker', birdVol * 0.6);
-    }
-    if (night > 0.7 && this._due('owl', now, 35, 80)) this.bird('owl', 0.16 * (0.5 + 0.5 * near));
+    // Vogelrufe kommen von den Vögeln selbst (songbirds.js); hier nur Schnee, der von den Ästen plumpst
+    if (winter && this._due('plop', now, 5, 14 - 6 * this.gust)) this.bird('snowplop', 0.12 * (0.4 + 0.6 * near));
   }
 }

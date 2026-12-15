@@ -199,5 +199,7 @@ export function buildKlo(season, c, groundAt) {
     snowPass(g, { prob: { [K.SOLID]: 0.5 }, mask: (x, y, z) => { const i = x - O, k = z - O; return !(i >= 0 && i < W && k >= 0 && k < D); } });
     snowPass(roof, { prob: { [K.ROOF]: 1 } });
   }
-  return { grid: g, roof, inner: [x0 + (O + 1) * V, floorY - 0.3, z0 + (O + 1) * V, x0 + (O + W - 1) * V, floorY + 1.9, z0 + (O + D - 1) * V] };
+  // Kerze in der Laterne (lokal 10, F+6, 2): Mitte des Glas-Voxels in Weltkoordinaten
+  const candle = [g.wx(10 + O) + V / 2, (g.wy(F + 6) + g.wy(F + 7)) / 2, g.wz(D - 1 - 2 + O) + V / 2];
+  return { grid: g, roof, candle, inner: [x0 + (O + 1) * V, floorY - 0.3, z0 + (O + 1) * V, x0 + (O + W - 1) * V, floorY + 1.9, z0 + (O + D - 1) * V] };
 }

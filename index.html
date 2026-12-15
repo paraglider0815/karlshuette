@@ -43,16 +43,22 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
 #panel { position: fixed; left: 18px; bottom: 18px; width: 340px; padding: 14px 16px 12px; border-radius: 14px;
     background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
     box-shadow: 0 10px 30px rgba(0,0,0,.3); transition: width .25s ease, padding .25s ease; }
-  /* eingeklappt: nur Uhrzeit und Monat; Hover (Touch: Tippen auf die Uhrzeit) klappt auf */
+  /* eingeklappt: nur der Sonnenbogen; Hover (Touch: Tippen auf den Bogen) klappt auf */
   #panel .more { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s ease, opacity .2s ease; }
   #panel .more > div { overflow: hidden; min-height: 0; }
   #panel:not(.open):not(:hover):not(:has(:focus-visible)) { width: 210px; padding-bottom: 14px; }
   #panel:not(.open):not(:hover):not(:has(:focus-visible)) #phase { display: none; }
   #panel:hover .more, #panel.open .more, #panel:has(:focus-visible) .more { grid-template-rows: 1fr; opacity: 1; }
-  .clockrow { display: flex; align-items: baseline; gap: 10px; cursor: default; white-space: nowrap; }
-  #clock { font: 600 30px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
-  #phase { color: var(--accent); font-weight: 600; }
-  #month { margin-left: auto; color: var(--muted); }
+  .clockrow { display: flex; align-items: center; gap: 12px; cursor: default; white-space: nowrap; }
+  #sunarc { width: 184px; height: 56px; flex: none; overflow: visible; }
+  #sunarc .hz { stroke: rgba(255,255,255,.28); stroke-width: 1; }
+  #sunarc path { fill: none; stroke-linecap: round; }
+  #sunarc .day { stroke: #f2b84b; stroke-width: 2; }
+  #sunarc .night { stroke: rgba(150,172,214,.45); stroke-width: 1.5; stroke-dasharray: 2 3; }
+  #sunarc #saSun { fill: #ffd36b; filter: drop-shadow(0 0 4px rgba(255,200,90,.9)); transition: fill .4s; }
+  #sunarc #saSun.below { fill: #a9b6d2; filter: none; }
+  #sunarc text { font: 600 10px/1 ui-monospace, "SF Mono", Menlo, monospace; fill: var(--muted); text-anchor: middle; font-variant-numeric: tabular-nums; }
+  #phase { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
   input[type=range] { width: 100%; margin: 10px 0 8px; accent-color: var(--accent); }
   .row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
   button { font: inherit; color: var(--ink); background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 8px;
@@ -156,6 +162,9 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
   "hut": "./src/hut.js",
   "world": "./src/world.js",
   "undergrowth": "./src/undergrowth.js",
+  "songbirds": "./src/songbirds.js",
+  "hearing": "./src/hearing.js",
+  "forest": "./src/forest.js",
   "sky": "./src/sky.js",
   "fx": "./src/fx.js",
   "audio": "./src/audio.js",
@@ -183,7 +192,17 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
   <p class="ver" id="ver">dev</p>
 </div>
 <div id="panel">
-  <div class="clockrow"><span id="clock">--:--</span><span id="phase"></span><span id="month">Januar</span></div>
+  <div class="clockrow" title="Sonnenauf- und -untergang">
+    <svg id="sunarc" viewBox="0 0 184 56" aria-label="Sonnenstand über den Tag">
+      <defs><clipPath id="saDay"><rect x="0" y="0" width="184" height="32"/></clipPath><clipPath id="saNight"><rect x="0" y="32" width="184" height="24"/></clipPath></defs>
+      <line x1="4" y1="32" x2="180" y2="32" class="hz"/>
+      <path id="saNightC" class="night" clip-path="url(#saNight)"/>
+      <path id="saDayC" class="day" clip-path="url(#saDay)"/>
+      <circle id="saSun" r="4.5" cx="92" cy="32"/>
+      <text id="saRise" y="53"></text><text id="saSet" y="53"></text>
+    </svg>
+    <span id="phase"></span>
+  </div>
   <div class="more"><div>
   <input id="time" type="range" min="0" max="24" step="0.01" value="15.6" aria-label="Uhrzeit">
   <div class="row">
