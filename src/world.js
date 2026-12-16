@@ -20,7 +20,23 @@ export const HORIZON = 720;      // Horizont (6 m) ±720 m
 const DITCH = { name: 'Böschungsbach', small: true, culvert: false,
   pts: [[46, -6.6], [30, -6.2], [18, -5.9], [9, -5.4], [2, -5.3], [-6, -5.5], [-13, -5.9], [-20, -6.4], [-28, -6.9], [-37, -7.4]] };
 const STREAMS = [...GEO.streams, DITCH];
-const tracks = new LineIndex(GEO.tracks, { cell: 8, pad: 12 });
+// Der zweispurige Erdweg von der Wegkreuzung endet in Wirklichkeit vor der Hütte (OSM führt ihn durch).
+// Talwärts geht es als schmaler Fußweg weiter: ohne Reifenspuren und Pfützen, ca. 1 m breit.
+const TRACK_END_X = -1.5;                              // vor der Türseite, etwa Hüttenmitte
+function splitAtHut(lines) {
+  const out = [];
+  for (const l of lines) {
+    const p = l.pts, i = p.findIndex((q, k) => k > 0 && p[k - 1][0] >= TRACK_END_X && q[0] < TRACK_END_X && Math.abs(q[1] - 6) < 4);
+    if (l.grade !== 'grade5' || i < 0) { out.push(l); continue; }
+    const [a, b] = [p[i - 1], p[i]], f = (a[0] - TRACK_END_X) / (a[0] - b[0]);
+    const cut = [TRACK_END_X, a[1] + (b[1] - a[1]) * f];
+    out.push({ ...l, pts: [...p.slice(0, i), cut] });
+    out.push({ ...l, w: 1.0, grade: 'path', surface: 'ground', foot: true, pts: [cut, ...p.slice(i)] });
+  }
+  return out;
+}
+const TRACKS = splitAtHut(GEO.tracks);
+const tracks = new LineIndex(TRACKS, { cell: 8, pad: 12 });
 const streams = new LineIndex(STREAMS, { cell: 8, pad: 6 });
 const cliffs = new LineIndex(GEO.cliffs.map((pts) => ({ pts })), { cell: 8, pad: 6 });
 
@@ -465,7 +481,10 @@ function groundColor(winter, x, z, ix, iz, t, s, bed, voxel, cover = 0) {
       return c;
     }
     let c = gravel ? vary(0xaaa08c, 0.1, r) : vary(0x8b7458, 0.12, r);
-    if (!gravel && t.d < 0.35 && voxel < 1) c = vary(0x6f8a45, 0.12, r);                         // Grasnarbe in der Mitte
+    if (t.line.foot) {                                                                            // Fußweg: Erde, quer laufende Wurzeln
+      c = vary(0x765c42, 0.12, r);
+      if (voxel < 1 && noise2(x * 0.9 + z * 0.3, z * 2.6, 21) > 0.72) c = vary(0x4c3828, 0.1, r);
+    } else if (!gravel && t.d < 0.35 && voxel < 1) c = vary(0x6f8a45, 0.12, r);                  // Grasnarbe in der Mitte
     if (t.edge > -0.5) c = mixc(c, 0x6f8a45, 0.4);
     return c;
   }
@@ -911,7 +930,7 @@ export function buildWorld(season, sites) {
           continue;
         }
       }
-      if (tr && tr.edge < -0.15) {
+      if (tr && tr.edge < -0.15 && !tr.line.foot) {
         const rut = tr.line.grade !== 'path' && Math.abs(tr.d - 0.85) < 0.3;
         const need = fbm2(x * 0.55, z * 0.55, 2, 13) - (rut ? 0.1 : 0);
         if (need < 0.38) water.push(g.wx(ix), g.wz(iz), g.wy(T(ix, iz) + 1) + 0.025, 0, 0, 2, need / 0.38);

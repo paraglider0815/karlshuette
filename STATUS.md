@@ -161,6 +161,10 @@ Bewohner machen Geräusche, keine Synthese mehr für Rufe mit Aufnahme (Umschalt
     - 60 fps, keine Fehler.
   - Nicht angehört: Klang der neuen Geräusche.
 
+## v2.0 (16.12.2026)
+
+Mondphasen nach echtem Datum (Stand, Scheibe mit Lichtgrenze und Erdschein, Mondlicht und Sterne nach Phase, `?mond=`), Fahrweg endet vor der Hütte, talwärts schmaler Fußweg. Changes archiviert als `2026-12-16-mondphasen` und `2026-12-16-fahrweg-ende`. Bach-Kandidaten im Abspieler, Auswahl offen. Nächstes: `bewohner-alltag`.
+
 ## v1.9 (16.12.2026)
 
 Bäume um die Hütte fein (12,5 cm) und abwechslungsreich, Zeit halb so schnell (Tag 1920/720/200 s), Kamera deutlich langsamer, Bach halb so laut. Changes archiviert als `2026-12-16-zeit-kamera-langsamer` und `2026-12-16-baeume-detail`. Offen (nur Dokumente): `bewohner-alltag`, `mondphasen`, `fahrweg-ende`.
@@ -179,3 +183,10 @@ Bäume um die Hütte fein (12,5 cm) und abwechslungsreich, Zeit halb so schnell 
   - Instanzbäume (übriger Wald) unverändert.
   - Gemessen: Ladezeit 1,9 → 3,3 s (Desktop, Headless-Chrome), nahe Bäume 0,55 → 3,3 Mio. Dreiecke, 60 fps.
 - Changes nur als Dokument: `mondphasen` (Frage: Phase nach echtem Datum oder Szenentagen), `fahrweg-ende` (Fragen zu Ende und Fußweg).
+- Change `mondphasen` umgesetzt (noch nicht veröffentlicht):
+  - Mondalter (`moonAgeAt`, Referenz-Neumond 6.1.2000) beim Öffnen; `state.moonAge` läuft mit `dt/dayLen` weiter.
+  - Stand: Elongation hinter der Sonne, Deklination über die Ekliptik.
+  - Scheibe mit Kugelnormale gegen `uSunDir`, Erdschein; Halo, Mondlicht (`lit^1.6`) und Sterne nach Phase.
+  - Geprüft: Sichel/Halbmond/Voll/abnehmend richtig orientiert; Schlüssellicht 0 (Neumond) bis 1,25 (Vollmond).
+- Bach-Kandidaten heruntergeladen nach `sounds/orig/bach/k1..k7` (lokal); Ausschnitte in `sounds/orig/bach/clips/`. Abspieler `tools/sound-preview.html` hat den Abschnitt „Bach-Kandidaten“ (Wahl je Wassermenge, gespeichert im Browser). Wartet auf die Auswahl.
+- Change `fahrweg-ende` umgesetzt (noch nicht veröffentlicht): `splitAtHut` in world.js teilt den OSM-Weg grade5 bei x = −1,5 (vor der Tür). Der Ostteil bleibt Fahrweg, der Westteil wird Fußweg (`foot`, 1 m, grade path; Erde mit Wurzeln, ohne Pfützen und Reifenspuren). Geprüft an der Hütte im Winter und Sommer.

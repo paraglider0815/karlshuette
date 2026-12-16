@@ -39,6 +39,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - **Wetterlagen**: klar, bewölkt, Schnee bzw. Regen, Nebel, Sturm, Gewitter, Tauwetter, Inversion.
   - **Inversion**: Unten im Tal liegt ein Nebelmeer, aus dem die Höhenzüge ragen. An der Hütte scheint die Sonne, die Luft ist klar und milder als sonst bei klarem Himmel. Im Sommer gibt es das nur als Talnebel am Morgen.
   - **Raureif**: Bei Nebel und Frost wachsen Eisnadeln an Bäumen, Wänden und Kanten, vor allem auf der Windseite; in klaren Frostnächten etwas Reif. Sonne, Tauwetter und Wind lassen ihn fallen, Wind als stäubenden Eisstaub.
+  - **Mondphasen** nach dem echten Datum beim Öffnen, danach laufen sie mit den Szenentagen weiter. Sichel, Halbmond und Vollmond stehen am richtigen Ort am Himmel, mit Erdschein auf der dunklen Seite. Bei Neumond ist die Nacht dunkel und die Sterne treten hervor. Die Statuszeile zeigt die Phase; `?mond=0..29.5` setzt das Mondalter in Tagen.
   - **Wind** aus WSW mit Böen. Er biegt die Bäume und treibt Flocken, Regen, Rauch, Feuer und Wolken.
   - **Schneedecke mit echter Höhe**: Sie wächst in Szenenzeit, im Zeitraffer bringt eine Nacht sichtbar Schnee.
   - **Verwehungen** im Windschatten, Abtrag an windexponierten Stellen, Tauen bei Sonne.
@@ -50,7 +51,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - **Fußspuren** der Hüttengäste, die wieder zuschneien.
   - Regen macht Flächen nass. Gewitter bringen Blitze und Donner.
   - **Temperatur und Tauwetter**: Über ca. +1 °C regnet es statt zu schneien, die Schneedecke taut.
-  - **Bach mit Pegel**: Regen und Schmelzwasser lassen ihn anschwellen, er wird trüb und tritt über die Ufer; bei Frost friert er zu. Pfützen auf dem Erdweg füllen sich und frieren.
+  - **Bach mit Pegel**: Regen und Schmelzwasser lassen ihn anschwellen, er wird trüb und tritt über die Ufer; bei Frost friert er zu. Pfützen auf dem Erdweg füllen sich und frieren. Der zweispurige Erdweg von der Wegkreuzung endet vor der Hütte; talwärts am Klo vorbei geht ein schmaler Fußweg weiter (Erde mit Wurzeln, keine Spuren, keine Pfützen).
   - **Eiszapfen** an allen Traufen wachsen, tropfen, tauen und brechen ab.
   - **Dachlawinen**: Liegt viel Schnee auf dem Dach (bis knapp 1 m) und wird es warm, rutscht eine ganze Dachseite ab und bleibt als Wall unter der Traufe liegen.
   - **Schnee auf den Bäumen** wächst bei Schneefall und wird bei Wind schnell abgeschüttelt, mit stäubenden Schneewolken.

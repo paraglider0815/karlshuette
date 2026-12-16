@@ -4,7 +4,7 @@ import { buildHut } from 'hut';
 import { buildWorld, buildFineTree, buildFar, buildMid, inMid, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS, TREE_VARIANTS } from 'world';
 import { plantVariant, PLANT_KINDS, PLANT_VARIANTS, PLANT_SHADOW } from 'undergrowth';
 import { buildShed, buildKlo } from 'outbuildings';
-import { Sky, celestial } from 'sky';
+import { Sky, celestial, moonAgeAt, moonPhaseName } from 'sky';
 import { Smoke, Fire, Flakes, Rain, TreePuffs, Fireflies } from 'fx';
 import { Weather, weatherize, LABEL, WX } from 'weather';
 import { FogSea } from 'fogsea';
@@ -345,6 +345,8 @@ const sound = new Soundscape();
 const HUT_CENTER = new THREE.Vector3(0, 1.5, 0);
 const qs = new URLSearchParams(location.search);
 if (qs.has('t')) state.hours = parseFloat(qs.get('t'));
+// Mondalter: echtes Datum beim Öffnen, danach mit den Szenentagen weiter; ?mond=0..29.5 setzt es (Tage seit Neumond)
+state.moonAge = qs.has('mond') ? ((parseFloat(qs.get('mond')) % 29.53) + 29.53) % 29.53 : moonAgeAt();
 if (qs.get('season') === 'summer') state.season = 'summer';
 if (qs.has('pause')) state.paused = true;
 if (qs.has('notour')) state.tour = false;
@@ -810,7 +812,7 @@ function loop() {
   elapsed += dt;
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { window.__fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
-  if (!state.paused && !state.building) state.hours = (state.hours + dt * 24 / state.dayLen) % 24;
+  if (!state.paused && !state.building) { state.hours = (state.hours + dt * 24 / state.dayLen) % 24; state.moonAge = (state.moonAge + dt / state.dayLen) % 29.530589; }
   const h = state.hours;
   const winter = state.season === 'winter';
 
@@ -824,7 +826,7 @@ function loop() {
   if (treeLod && elapsed - treeLod.t > 0.5) { treeLod.t = elapsed; updateTreeLod(camera.position); }
   const W = weather.cur;
   Object.assign(sky.weather, { cloud: W.cloud, dark: W.dark, fog: W.fog, wind: W.wind, flash: weather.flash });
-  const { sun, moon, at } = sky.update(h, state.season, dt, elapsed, camera.position);
+  const { sun, moon, at } = sky.update(h, state.season, dt, elapsed, camera.position, state.moonAge);
   const dh = state.paused || state.building ? 0 : dt * 24 / state.dayLen;          // vergangene Szenenstunden
   weather._hours = h;
   weather.update(state.building ? 0 : dt, state.season, sun.alt, dh);
@@ -859,7 +861,7 @@ function loop() {
 
   // Licht
   const sunI = 3.1 * smoothstep(-1.2, 7, sun.alt) * (1 - 0.82 * smoothstep(0.3, 1, W.cloud));
-  const moonI = 1.25 * (1 - smoothstep(-7, -1.5, sun.alt)) * smoothstep(-3, 12, moon.alt) * (1 - 0.85 * smoothstep(0.3, 1, W.cloud));
+  const moonI = 1.25 * (0.04 + 0.96 * Math.pow(moon.lit, 1.6)) * (1 - smoothstep(-7, -1.5, sun.alt)) * smoothstep(-3, 12, moon.alt) * (1 - 0.85 * smoothstep(0.3, 1, W.cloud));
   const useSun = sun.alt > -1.6;
   const dir = useSun ? sun.dir : moon.dir;
   key.position.copy(orbit.target).addScaledVector(dir, 120);
@@ -956,7 +958,9 @@ function loop() {
   // UI
   sunArc.build(state.season);
   sunArc.update(h, sun.alt);
-  ui.phase.textContent = `${fmt(h)} · ${phaseName(h, sun.alt)}`;
+  const mp = moonPhaseName(state.moonAge);
+  ui.phase.textContent = `${fmt(h)} · ${phaseName(h, sun.alt)} · ${mp.sym} ${mp.name}`;
+  ui.phase.title = `Mondalter ${state.moonAge.toFixed(1)} Tage`;
   if (!ui.slider.matches(':active')) ui.slider.value = h;
 
   renderer.render(scene, camera);
@@ -1158,8 +1162,8 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 window.__state = state;
-window.__dbg = () => { const { sun, moon } = celestial(state.hours, state.season); return { sun: sun.alt, moon: moon.alt, key: key.intensity, hemi: hemi.intensity }; };
-window.__orbit = orbit;
+window.__dbg = () => { const { sun, moon } = celestial(state.hours, state.season, state.moonAge); return { sun: sun.alt, moon: moon.alt, key: key.intensity, hemi: hemi.intensity }; };
+window.__orbit = orbit; window.__camera = camera; window.__sky = sky;
 window.__sound = sound;
 
 // Diskette: ZIP mit den Fotos (vom Build-Skript eingetragen)

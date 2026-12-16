@@ -205,16 +205,66 @@ function addGroup(title, kinds) {
 }
 function save() {
   localStorage.setItem('kh-sound-picks', JSON.stringify([...picked]));
-  document.getElementById('out').value = 'Auswahl: ' + ([...picked].sort().join(', ') || '(noch nichts)');
+  const bach = typeof bachPick === 'undefined' ? '' : Object.entries(bachPick).filter(([, m]) => m !== '–').map(([id, m]) => `${m}=${id}`).join(', ');
+  document.getElementById('out').value = 'Auswahl: ' + ([...picked].sort().join(', ') || '(noch nichts)') + (bach ? '\nBach: ' + bach : '');
 }
 function select(el) { rows.forEach((r) => r.el.classList.toggle('cur', r.el === el)); cur = rows.find((r) => r.el === el); }
 addGroup('Tierrufe', ANIMALS);
 addGroup('Wetter und Umgebung', AMBIENT);
+
+// --- Bach-Kandidaten (Dezember 2026): je Wassermenge eine Aufnahme wählen ---
+const BACH_DIR = '../sounds/orig/bach/';
+const BACH = [
+  { id: 'bisher', clip: '../sounds/stream-1.mp3', name: 'bisher (v1.9)', hint: 'Molln, Bachlauf Krumme Steyerling', author: 'DrTrumpet', license: 'CC0' },
+  { id: 'k1_0', k: 'k1', name: 'Rinnsal', hint: 'vorgeschlagen: wenig · Molln, Wiese im Wasserschutzgebiet', author: 'DrTrumpet', license: 'CC0' },
+  { id: 'k3_0', k: 'k3', name: 'Fließendes Wasser', hint: 'vorgeschlagen: wenig', author: '–', license: 'gemeinfrei' },
+  { id: 'k4_10', k: 'k4', name: 'Freiburger Bächle', hint: 'vorgeschlagen: wenig–mittel · evtl. Stadtgeräusche', author: '–', license: 'CC BY-SA 4.0' },
+  { id: 'k2_0', k: 'k2', name: 'Brook sound', hint: 'vorgeschlagen: mittel', author: '–', license: 'CC BY 3.0' },
+  { id: 'k6_20', k: 'k6', name: 'Río Eresma', hint: 'vorgeschlagen: viel · Montes de Valsaín', author: '–', license: 'CC BY-SA 4.0' },
+  { id: 'k5_120', k: 'k5', name: 'Potok Slatna (2:00)', hint: 'vorgeschlagen: viel · Grgar, Slowenien', author: '–', license: 'CC BY-SA 4.0' },
+  { id: 'k5_420', k: 'k5', name: 'Potok Slatna (7:00)', hint: 'andere Stelle derselben Aufnahme', author: '–', license: 'CC BY-SA 4.0' },
+  { id: 'k7_300', k: 'k7', name: 'Schneeschmelze (5:00)', hint: 'vorgeschlagen: Schmelzwasser · Okanagan', author: '–', license: 'CC0' },
+  { id: 'k7_1200', k: 'k7', name: 'Schneeschmelze (20:00)', hint: 'andere Stelle derselben Aufnahme', author: '–', license: 'CC0' },
+];
+const MENGEN = ['–', 'wenig', 'mittel', 'viel', 'Schmelzwasser'];
+const bachPick = JSON.parse(localStorage.getItem('kh-bach-picks') || '{}');
+const bachOrig = {};
+{
+  const list = document.getElementById('list');
+  list.insertAdjacentHTML('beforeend', '<h2>Bach-Kandidaten · je Wassermenge eine wählen</h2><p class="hint">Ausschnitte (20 s) wie in der Szene bearbeitet und gleich laut. „Original“ spielt die ganze Datei. Taste <kbd>a</kbd> Ausschnitt, <kbd>o</kbd> Original.</p>');
+  for (const b of BACH) {
+    const clip = b.clip || BACH_DIR + 'clips/' + b.id + '.mp3';
+    const el = document.createElement('div'); el.className = 'row'; el.dataset.id = 'bach-' + b.id;
+    el.innerHTML = `
+      <select title="Wassermenge">${MENGEN.map((m) => `<option${bachPick[b.id] === m ? ' selected' : ''}>${m}</option>`).join('')}</select>
+      <div class="name"><b>${esc(b.name)}</b><small>${esc(b.hint)}</small></div>
+      <div class="btns"><button class="rec">▶ Ausschnitt</button>${b.k ? '<button class="orig">Original</button>' : ''}</div>
+      <div class="cred">${esc(b.author)} · ${esc(b.license)}</div>`;
+    el.style.gridTemplateColumns = '120px 190px auto 1fr';
+    const sel = el.querySelector('select');
+    const mark = () => el.classList.toggle('picked', sel.value !== '–');
+    sel.addEventListener('change', () => { bachPick[b.id] = sel.value; mark(); save(); });
+    sel.addEventListener('click', (e) => e.stopPropagation());
+    mark();
+    const playO = async (btn) => {
+      if (!bachOrig[b.k]) bachOrig[b.k] = (await (await fetch(BACH_DIR + b.k + '/')).text()).match(/href="([^"]+\.(?:wav|ogg|mp3|flac))"/)?.[1];
+      stopAll(); origEl.src = BACH_DIR + b.k + '/' + bachOrig[b.k]; origEl.play(); btn?.classList.add('playing');
+      status('Original: ' + decodeURIComponent(bachOrig[b.k]));
+    };
+    const rowObj = { el, kind: 'stream', v: { file: clip.replace('../', '') }, cr: null, id: 'bach-' + b.id, bach: true, playO };
+    el.querySelector('.rec').addEventListener('click', (e) => { select(el); playClip('stream', rowObj.v.file, e.currentTarget); });
+    el.querySelector('.orig')?.addEventListener('click', (e) => { select(el); playO(e.currentTarget); });
+    el.addEventListener('click', () => select(el));
+    list.appendChild(el);
+    rows.push(rowObj);
+  }
+}
 select(rows[0].el); save();
 
 document.getElementById('stop').addEventListener('click', stopAll);
 document.getElementById('abAll').addEventListener('click', async () => {
   for (const r of rows) {
+    if (r.bach) continue;
     select(r.el); r.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     if (r.v) { const d = await playClip(r.kind, r.v.file, r.el.querySelector('.rec')); await new Promise((ok) => setTimeout(ok, Math.min(LOOPED.has(r.kind) ? 6 : d, 8) * 1000 + 600)); }
     const d2 = await playSynth(r.kind, r.el.querySelector('.syn'));
@@ -228,8 +278,9 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const r = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]; select(r.el); r.el.scrollIntoView({ block: 'nearest' }); }
   else if (e.key === 'a' && cur.v) playClip(cur.kind, cur.v.file, cur.el.querySelector('.rec'));
   else if (e.key === 's') playSynth(cur.kind, cur.el.querySelector('.syn'));
+  else if (e.key === 'o' && cur.bach) cur.playO(cur.el.querySelector('.orig'));
   else if (e.key === 'o' && cur.cr) playOrig(cur.cr.file, cur.el.querySelector('.orig'));
-  else if (e.key === 'x' && cur.v) { const cb = cur.el.querySelector('input'); cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); }
+  else if (e.key === 'x' && cur.v && !cur.bach) { const cb = cur.el.querySelector('input'); cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); }
   else if (e.key === ' ') { e.preventDefault(); stopAll(); }
 });
 </script>
