@@ -77,6 +77,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 - **Hüttenbewohner** (`src/residents.js`): Zwei Bewohner erscheinen beim Zuschauen als durchsichtige, schwach leuchtende Figuren; Jacke, Hose, Schuhe, Gesicht und Mütze sind leicht farbig angedeutet. Im Zu-Fuß-Modus sind sie unsichtbar, ihr Tun läuft aber weiter (Fußspuren, Kerze).
   - Sie holen Holz im Schopf und tragen es in die Hütte (im Winter zu den Heizzeiten).
   - Rechtzeitig vor dem Lagerfeuer bringt einer Holz zur Feuerstelle und zündet kniend an. Andere kommen dazu, wärmen die Hände, legen nach und gehen hinein, wenn es herunterbrennt.
+  - Man hört sie: Schritte im Schnee (Aufnahme), auf Harsch und Boden, Holzscheite, Hacken, Schneeschaufeln, Brutzeln am Feuer, Wasserschöpfen, Türen.
   - Am Feuer halten einige einen Stock mit Wurst in die Flammen.
   - Sie hacken am Hackklotz im Schopf Holz (man hört die Schläge) und tragen es hinein.
   - Bei Sonne sitzen sie auf der Bank, die zur Sonne schaut (Westgiebel morgens, Ostgiebel abends).
@@ -99,11 +100,11 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 - **Tierlaute nach Entfernung** (`src/hearing.js`): Jeder Tierlaut erklingt am Ort des Tiers, mit Panorama nach Blickrichtung.
   - Er wird leiser (etwa 1/Abstand) und dumpfer (Tiefpass), je weiter das Tier weg ist.
   - Jenseits der Hörweite der Art ist er stumm, zum Beispiel Maus 15 m, Meise 60 m, Kauz 200 m, Wolf 1 km.
-  - **Echte Aufnahmen**: Die meisten Tierrufe, der Bach (als nahtlose Schleife) und die Schritte im Schnee sind kurze Ausschnitte frei lizenzierter Aufnahmen von Wikimedia Commons (zusammen etwa 0,7 MB, in die Einzeldatei eingebettet). Wind, Regen, Donner, Feuer, Rotkehlchen, Reh und Rotwild bleiben synthetisch. Der Knopf „🎙“ schaltet zwischen Aufnahmen und Synthese um.
+  - **Echte Aufnahmen**: Die meisten Tierrufe, der Bach (als nahtlose Schleife) und die Schritte im Schnee sind kurze Ausschnitte frei lizenzierter Aufnahmen von Wikimedia Commons (zusammen etwa 0,7 MB, in die Einzeldatei eingebettet). Wofür es eine Aufnahme gibt, gibt es keine Synthese mehr. Synthetisch sind nur Wind, Regen, Donner, Feuer, Rotkehlchen, Reh, Rotwild, Maus, Eis und die Geräusche der Bewohner (Holz, Hacken, Schaufeln, Brutzeln, Türen).
 - **Kamera**:
   - Zu Fuß durch die Welt, Steuerung wie in Minecraft.
   - Anflug aus 90 m beim Laden.
-  - Kamerafahrt über 16 Stationen: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Die Bahn ist gegen alle Baumstandorte geprüft.
+  - Kamerafahrt als Regie: Ist ein Bewohner oder ein Tier zu sehen, fährt die Kamera dorthin, umkreist es langsam und folgt ihm. Sonst fährt sie die 16 Stationen an: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Sie schwenkt langsam (höchstens etwa 15 °/s) und wählt einen Blickwinkel mit freier Sicht. Konsole: `__director.log`.
 - **Foto-Diskette** (nur auf einem eigenen Server, und nur wenn dort ein Fotos-ZIP liegt): Download der Fotos vom Hüttenaufenthalt Ende 2026, passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo, lokal und auf GitHub Pages gibt es keine Diskette.
 - Die **Versionsnummer** (Datei `VERSION`, dazu das Build-Datum) steht klein unter dem Titel.
 
@@ -124,7 +125,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 Im Panel unten links: Eingeklappt zeigt es nur den **Sonnenbogen**, also die Sonnenhöhe über den Tag mit Horizont, die Sonne zur aktuellen Zeit sowie Auf- und Untergangszeit. Maus darüber oder Tippen auf den Bogen klappt es auf. Aufgeklappt gibt es: Uhrzeit mit Tageszeit, Zeitregler, Tempo (ein Tag dauert 960, 360 oder 100 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
-`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`, `ton=synth|echt`.
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`.
 Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()`, `__fps`, `__birdStatus()` (Vögel: Rufe gesamt/hörbar, nächste Vögel mit Abstand), `__forestStatus()` (Wild im Wald), `__rinfo()` (Dreiecke, Draw-Calls) und `await __shot()` (Bild in voller Auflösung als PNG-Data-URL, für Vorher-nachher-Vergleiche).
 
 ## Starten und bauen
@@ -204,7 +205,7 @@ flowchart LR
 | `src/hearing.js` | Hörmodell für Tierlaute: Lautstärke, Tiefpass und Hörweite nach Entfernung |
 | `src/audio.js` | Klangkulisse mit Web Audio: prozedural, dazu echte Aufnahmen (Rufe, Bachschleife, Einzelschritte) |
 | `src/clips.js`, `sounds/` | Tonausschnitte und Quellenangaben, erzeugt mit `tools/make_sounds.py` aus `sounds/sources.json` |
-| `tools/sound-preview.html` | Abspieler zum Vergleichen: Aufnahme, Original und synthetischer Klang je Ruf |
+| `tools/sound-preview.html` | Abspieler zum Vergleichen: Aufnahme und Original je Ruf (die Synthese dieser Rufe ist entfernt) |
 | `src/main.js` | Renderer, Licht, Kamera (Orbit, Anflug, Kamerafahrt), Hüttenleben, UI |
 | `server/` | `download.cgi`, `.htaccess`, `robots.txt` für den passwortgeschützten Foto-Download |
 

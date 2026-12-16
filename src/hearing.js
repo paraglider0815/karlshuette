@@ -15,6 +15,8 @@ export const HEAR = {
   fox: [0.5, 15, 250], bark: [0.6, 15, 300], stagbark: [0.8, 20, 400], howl: [1, 25, 1000],
   // Bewohner: Holzhacken
   chop: [0.45, 8, 200], door: [0.35, 5, 50], doorclose: [0.45, 6, 90],
+  stepsnow: [0.12, 3, 30], stepcrust: [0.12, 3, 35], step: [0.1, 3, 25], logs: [0.3, 4, 60], scoop: [0.2, 3, 30],
+  sizzle: [0.18, 2, 20], splash: [0.25, 3, 35],
 };
 
 /** Lautstärke (0 = unhörbar) und Tiefpass in Hz für Laut kind in Entfernung d; base ersetzt die Grundlautstärke */

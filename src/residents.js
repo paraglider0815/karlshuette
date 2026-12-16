@@ -62,7 +62,7 @@ function buildFigure(tint, scale, depthMat) {
     const kn = new THREE.Group(); kn.position.y = -0.46; th.add(kn); add(kn, G.shin, pants); add(kn, G.foot, boots);
     return { th, kn };
   });
-  const logs = new THREE.Group(); logs.position.set(0, 0.3, 0.28); torso.add(logs);
+  const logs = new THREE.Group(); logs.position.set(0, 0.56, 0.36); torso.add(logs);   // Holz liegt auf den Unterarmen, vor der Brust
   for (let k = 0; k < 4; k++) {
     const l = new THREE.Group(); l.position.set((k % 2) * 0.04 - 0.02, (k >> 1) * 0.1 + (k % 2) * 0.05, (k % 2) * 0.11 - 0.05);
     logs.add(l); add(l, G.log, wood);
@@ -154,6 +154,8 @@ export class Residents {
     
   }
 
+  /** Geräusch am Ort des Bewohners; nur beim Beobachten (im Zu-Fuß-Modus sind sie unsichtbar) */
+  _snd(kind, r, dy = 0.5) { if (this.onSound && this.ctx?.show) this.onSound(kind, r.x, r.y + dy, r.z); }
   _doorAt(p) {
     const P = this.P, near = (q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.3;
     return near(P.door) ? 'hut' : near(P.kloDoor) ? 'klo' : null;
@@ -193,7 +195,7 @@ export class Residents {
   }
   _water(r) {
     const P = this.P;
-    this._start(r, 'wasser', [{ t: 'show', at: P.door }, { t: 'go', pts: P.water }, { t: 'pose', pose: 'kneel', dur: rnd(5, 8), face: P.waterFace },
+    this._start(r, 'wasser', [{ t: 'show', at: P.door }, { t: 'go', pts: P.water }, { t: 'pose', pose: 'kneel', dur: rnd(5, 8), face: P.waterFace, fn: (q) => this._snd('splash', q, 0) },
       { t: 'go', pts: rev(P.water) }, { t: 'hide', where: 'hut' }]);
   }
   /** Winter: Topf mit Schnee füllen (Wasser schmelzen) */
@@ -315,7 +317,7 @@ export class Residents {
           r.x = s.at[0]; r.z = s.at[1]; r.y = this._floorY(r.x, r.z); r.visGoal = 1; r.where = 'out'; r.pose = 'stand'; next(); continue;
         case 'hide': if (!s.opened) { s.opened = true; if (s.where === 'hut' || s.where === 'klo') this.env.openDoor?.(s.where); }
           r.visGoal = 0; r.amp = 0; r.pose = 'stand'; s.t0 += dt; if (r.vis < 0.03 || s.t0 > 1.5) { r.where = s.where; r.vis = 0; next(); continue; } return;
-        case 'carry': r.carry = s.on; next(); continue;
+        case 'carry': if (r.carry !== s.on) this._snd('logs', r, 0.8); r.carry = s.on; next(); continue;
         case 'item': r.item = s.it; next(); continue;
         case 'fn': s.fn(r); next(); continue;
         case 'wait': s.t0 += dt; if (s.t0 >= s.dur) { next(); continue; } return;
@@ -355,6 +357,9 @@ export class Residents {
             if (s.s >= len - 1e-6) { s.seg++; s.s = 0; }
           }
           r.pose = 'walk'; r.amp = 1;
+          // Schritte hören (main.js wählt Schnee, Harsch oder Boden)
+          r.sndAcc = (r.sndAcc || 0) + SPEED * dt;
+          if (r.sndAcc > 0.7) { r.sndAcc = 0; this._snd('step', r, 0); }
           // Fußspuren im Schnee
           r.stepAcc += SPEED * dt;
           if (this.env.winter && this.env.stamp && dh > 0 && r.stepAcc > 0.36) {
@@ -412,10 +417,13 @@ export class Residents {
       T = { hip: 0.85, lean: u > 0.6 && u < 0.9 ? 0.45 : 0.05, th: [-0.12, 0.08], kn: [0.2, 0.15], arm: [a, a], armZ: 0.32, head: 0.25 };
       k = u > 0.58 && u < 0.75 ? 1 : Math.min(1, dt * 14);
     } else if (r.pose === 'scoop') {  // kniend Schnee in den Topf schaufeln
+      const w0 = Math.sin(r.chopT * 3.2);
       r.chopT += run;
       const w = Math.sin(r.chopT * 3.2);
+      if (w0 < 0 && w >= 0) this._snd('scoop', r, 0.2);
       T = { ...POSE.kneel, arm: [-0.75 - 0.35 * w, -0.95], lean: 0.45 + 0.08 * w };
     } else T = POSE[r.pose] || POSE.stand;
+    if (r.pose === 'grill' && run > 0 && Math.random() < run / 1.6) this._snd('sizzle', { x: r.x + Math.sin(r.yaw) * 1.3, y: r.y, z: r.z + Math.cos(r.yaw) * 1.3 }, 0.5);
     if (r.carry && r.pose !== 'walk') T = { ...T, arm: [-1.2, -1.2], armZ: 0.18 };
     if (r.item === 'pot' || r.item === 'potfull') { if (r.pose !== 'scoop') T = { ...T, arm: [-1.05, -1.05], armZ: 0.3 }; }
     const C = r.cur;

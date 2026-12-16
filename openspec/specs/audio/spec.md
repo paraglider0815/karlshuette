@@ -34,18 +34,18 @@ Das Audio SHALL beim Gehen auf Harsch ein härteres, knackendes Schrittgeräusch
 - **THEN** klingen die Schritte hart und knackend
 
 ### Requirement: Echte Tonaufnahmen für Tierrufe
-Das Audio SHALL für Vogel- und Wildrufe wahlweise kurze Ausschnitte echter, frei lizenzierter Aufnahmen abspielen, räumlich wie die synthetischen Rufe (Lautstärke nach Entfernung, Panorama). Fehlt für einen Ruf eine Aufnahme, SHALL der synthetische Ruf erklingen. Ein Umschalter im Panel und der URL-Parameter `ton=echt|synth` SHALL zwischen Aufnahmen und Synthese wechseln.
+Das Audio SHALL für Vogel- und Wildrufe, zu denen es eine Aufnahme gibt, ausschließlich kurze Ausschnitte echter, frei lizenzierter Aufnahmen abspielen, räumlich (Lautstärke nach Entfernung, Panorama). Nur Rufe ohne Aufnahme SHALL synthetisch erklingen. Es SHALL keinen Umschalter zwischen Aufnahme und Synthese geben.
 
 #### Scenario: Waldkauz mit Aufnahme
-- **WHEN** Aufnahmen eingeschaltet sind und nachts der Waldkauz ruft
+- **WHEN** nachts der Waldkauz ruft
 - **THEN** erklingt ein Ausschnitt einer echten Waldkauz-Aufnahme
 
 #### Scenario: Umschalten
-- **WHEN** der Umschalter auf Synthese steht
-- **THEN** klingen alle Rufe wie bisher synthetisch
+- **WHEN** man das Bedienfeld öffnet
+- **THEN** gibt es keinen Knopf zum Umschalten auf Synthese
 
 ### Requirement: Bach und Schritte als Aufnahme
-Der Bach SHALL als nahtlose Schleife einer echten Aufnahme erklingen (Ende und Anfang überblendet), gesteuert wie bisher durch Pegel, Eis, Entfernung und Blickrichtung. Schritte im Schnee SHALL einzelne Schritte aus einer Aufnahme spielen, nicht die ganze Aufnahme. Beim Umschalten SHALL der Bach weich zwischen Aufnahme und Synthese überblenden.
+Der Bach SHALL als nahtlose Schleife einer echten Aufnahme erklingen (Ende und Anfang überblendet), gesteuert durch Pegel, Eis, Entfernung und Blickrichtung. Schritte im Schnee SHALL einzelne Schritte aus einer Aufnahme spielen, nicht die ganze Aufnahme.
 
 #### Scenario: Schleife ohne Knacken
 - **WHEN** die Bach-Aufnahme von vorn beginnt

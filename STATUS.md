@@ -72,7 +72,7 @@ ferienhuetten-schwarzwald.de/karlshuette.html. Die Fotos sind NICHT in der Szene
 - Lage der Brennholzstapel an der Wegkreuzung nach Foto geschätzt
 - Lage von Feuerstelle, Picknickgarnitur, Holzpolter und Graben nach Fotos geschätzt (nicht in OSM)
 - Mondphasen; weitere Tiere (Kolkraben im Flug, Wildschwein, Auerhuhn)
-- Klang: echte Aufnahmen (seit v1.3, 14.12.2026): 18 Ausschnitte von Wikimedia Commons in `sounds/` (Quellen `sounds/CREDITS.md`, Pipeline `tools/make_sounds.py sounds/orig`, Originale lokal in `sounds/orig/`, gitignored). Tierrufe, Bach (nahtlose Schleife) und Schritte im Schnee (Einzelschritte) als Aufnahme, Rest synthetisch; Umschalter „🎙“, `?ton=synth`. Abspieler zum Vergleichen: `tools/sound-preview.html`. Release v1.3
+- Klang: echte Aufnahmen (seit v1.3, 14.12.2026): 18 Ausschnitte von Wikimedia Commons in `sounds/` (Quellen `sounds/CREDITS.md`, Pipeline `tools/make_sounds.py sounds/orig`, Originale lokal in `sounds/orig/`, gitignored). Tierrufe, Bach (nahtlose Schleife) und Schritte im Schnee (Einzelschritte) als Aufnahme, Rest synthetisch (seit v1.8 keine Synthese mehr für Rufe mit Aufnahme, kein Umschalter). Abspieler zum Vergleichen: `tools/sound-preview.html`. Release v1.3
 - Auflösung nach Kameraentfernung: Baum-LOD nach Kamera und 50-cm-Ring umgesetzt; volle Kachel-LOD nur bei deutlich größerer Szene
 
 ## Anforderungen (OpenSpec)
@@ -145,3 +145,18 @@ Hüttenbewohner als durchsichtige Figuren (Holz holen und hacken, Lagerfeuer und
   - Licht EG/OG getrennt: `lightPlan` (je Tag Schlafenszeit, Aufstehen, 0–2 Besuche oben; neu gewürfelt ab Mittag oder beim Zeitsprung), `state.glowOG`, `matGlassOG` für die Dachgitter-Fenster, Dachbodenlampe, Lichtkegel aus den oberen Giebelfenstern, `hatchDown`/`hatchUp` durch die Deckenluke.
   - Zwei Bewohner statt drei, Farben je Körperteil zu 60 % mit hellem Geisterton gemischt.
   - Geprüft: Hüttentür auf (innen) und wieder zu, Klotür auf (außen), Giebel nur-OG/nur-EG, Lichtfleck unter der Luke in der Innenansicht (Sommernacht, EG aus), farbige Figuren bei Tag; 58 fps, keine Fehler.
+
+## v1.8 (16.12.2026)
+
+Bewohner machen Geräusche, keine Synthese mehr für Rufe mit Aufnahme (Umschalter entfernt), Kamerafahrt als Regie zu Menschen und Tieren mit langsamen Schwenks. Change archiviert als `2026-12-16-geraeusche-kamera`. Als Nächstes geplant: Change `bewohner-alltag` (Schlafen, Kochen, Lesen, Hohlweg, Räumen, Schopftür, Holzstapel, Hocker am Feuer).
+
+- Change `geraeusche-kamera`:
+  - Bewohnergeräusche: `_snd` in residents.js. Schritte alle 0,7 m; main.js wählt `stepsnow`/`stepcrust`/`step`. Dazu `logs`, `scoop`, `sizzle`, `splash` (Synthese in audio.js, Hörweiten in hearing.js).
+  - Synthesen mit Aufnahme und der Umschalter `#rec`/`?ton=` sind entfernt; der Bach läuft nur noch als Aufnahme.
+  - Kamera-Regie (`director`, `subjects`, `lineFree`, `freeAngle`, `nextShot`, `directorUpdate` in main.js). Sichtprüfung gegen die Walker-Gitter, die nahen Bäume (alle Voxel) und Instanzstämme mit grober Krone. Grenzen: Drehung 0,22 rad/s, Neigung 0,12 rad/s, Abstand 2,5 m/s, Fahrt 3,5 m/s. Auf weiten Wegen fährt die Kamera höher und weiter weg. Anflug ohne Drehung.
+  - Geprüft:
+    - höchste Schwenkgeschwindigkeit 15,6 °/s (alte Kurvenfahrt rechnerisch 140 °/s);
+    - Regie wählt Bewohner, Reh und Stationen;
+    - Geräusch-Ereignisse `stepsnow` (Aufnahme), `step`, `logs`, `scoop`, `chop`, `sizzle`, `door`/`doorclose`;
+    - 60 fps, keine Fehler.
+  - Nicht angehört: Klang der neuen Geräusche.

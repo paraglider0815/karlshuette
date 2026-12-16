@@ -1,4 +1,5 @@
-// Soundkulisse (Web Audio): Wind, Bach, Feuer, Regen prozedural; Tierrufe wahlweise synthetisch
+// Soundkulisse (Web Audio): Wind, Feuer, Regen prozedural; Tierrufe, Bach und Schritte im Schnee als echte Aufnahmen,
+// synthetisch nur noch, wofür es keine Aufnahme gibt
 // oder als echte Aufnahmen (kurze Ausschnitte, siehe sounds/CREDITS.md).
 // Abhängig von Jahreszeit, Tageszeit, Zoomstufe (Kameraabstand) und davon, was im Bild ist.
 import * as THREE from 'three';
@@ -13,7 +14,6 @@ export class Soundscape {
   constructor() {
     this.ctx = null; this.running = false; this.enabled = true;
     this.next = {}; this.events = {}; this.gust = 0.5; this.gustTarget = 0.5; this.v = new THREE.Vector3();
-    this.real = true;          // Tierrufe, Bach und Schritte im Schnee als echte Aufnahmen (sofern vorhanden)
     this.clipBufs = {};        // Ruf -> [{ buf, gain, segs }]
     this.clipState = 'idle';
   }
@@ -58,9 +58,8 @@ export class Soundscape {
     this.streamRecGain = gain;
   }
 
-  /** Ruf als Aufnahme abspielen; false, wenn keine vorhanden (dann synthetisch) */
+  /** Ruf als Aufnahme abspielen; false, wenn keine vorhanden */
   _clip(kind, vol, pan, lp = 0) {
-    if (!this.real) return false;
     const list = this.clipBufs[kind];
     if (!list || !list.length) return false;
     const c = list[Math.floor(Math.random() * list.length)];
@@ -130,18 +129,10 @@ export class Soundscape {
     this.rustleG = gain();
     loop(this.white).connect(filt('highpass', 1800)).connect(this.rustleF).connect(this.rustleG).connect(this.master);
 
-    // Bach: mehrere springende Bandpässe ergeben das Plätschern
+    // Bach: Aufnahme als Schleife (sobald geladen)
     this.streamG = gain(); this.streamPan = ctx.createStereoPanner();
     this.streamG.connect(this.streamPan).connect(this.master);
-    this.streamSyn = gain(1); this.streamSyn.connect(this.streamG);   // synthetisches Plätschern
-    this.streamRec = gain(0); this.streamRec.connect(this.streamG);   // Aufnahme (Schleife), sobald geladen
-    this.bubbles = [700, 1300, 2100, 3300].map((f) => {
-      const bp = filt('bandpass', f, 9); const g = gain(0.5);
-      loop(this.white).connect(bp).connect(g).connect(this.streamSyn);
-      return { bp, g, base: f };
-    });
-    const rumble = filt('lowpass', 380); const rg = gain(0.6);
-    loop(this.brown).connect(rumble).connect(rg).connect(this.streamSyn);
+    this.streamRec = gain(0); this.streamRec.connect(this.streamG);
 
     // Feuer: tiefes Fauchen + geplante Knackser
     this.fireG = gain(); this.firePan = ctx.createStereoPanner();
@@ -205,36 +196,9 @@ export class Soundscape {
     this.events[kind] = (this.events[kind] || 0) + 1;
     if (this._clip(kind, vol, pan, lp)) return;
     const t = this.ctx.currentTime + 0.05, d = this._voice(pan, vol, lp);
-    if (kind === 'tit') {                     // Kohlmeise "zi-zi-bä"
-      const n = 2 + Math.floor(rand(0, 3));
-      for (let i = 0; i < n; i++) { const s = t + i * 0.32; this._tone(d, s, 7200, 6900, 0.09, 0.35); this._tone(d, s + 0.13, 4600, 4300, 0.13, 0.32); }
-    } else if (kind === 'chaffinch') {        // Buchfink: fallender Triller + Schnörkel
-      const n = 9 + Math.floor(rand(0, 5));
-      for (let i = 0; i < n; i++) { const f = 5400 - i * 190; this._tone(d, t + i * 0.065, f, f * 0.9, 0.055, 0.3); }
-      this._tone(d, t + n * 0.065 + 0.03, 3400, 6200, 0.18, 0.35);
-    } else if (kind === 'blackbird') {        // Amsel: flötend
-      let s = t; const n = 4 + Math.floor(rand(0, 4));
-      for (let i = 0; i < n; i++) { const f = rand(1700, 3200), dur = rand(0.12, 0.28); this._tone(d, s, f, f * rand(0.85, 1.2), dur, 0.38, 'sine', rand(10, 60)); s += dur + rand(0.03, 0.09); }
-    } else if (kind === 'robin') {            // Rotkehlchen: hohe, perlende Phrasen
+    if (kind === 'robin') {                   // Rotkehlchen: hohe, perlende Phrasen
       let s = t; const n = 6 + Math.floor(rand(0, 6));
       for (let i = 0; i < n; i++) { const f = rand(3800, 8200), dur = rand(0.04, 0.12); this._tone(d, s, f, f * rand(0.8, 1.25), dur, 0.25); s += dur + 0.02; }
-    } else if (kind === 'raven') {            // Kolkrabe "krok"
-      const n = 1 + Math.floor(rand(0, 3));
-      for (let i = 0; i < n; i++) {
-        const s = t + i * 0.45; const o = this.ctx.createOscillator(); o.type = 'sawtooth';
-        o.frequency.setValueAtTime(360, s); o.frequency.linearRampToValueAtTime(300, s + 0.2);
-        const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 2.5;
-        const g = this.ctx.createGain(); g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.5, s + 0.02); g.gain.exponentialRampToValueAtTime(0.001, s + 0.22);
-        o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + 0.25);
-      }
-    } else if (kind === 'woodpecker') {       // Buntspecht trommelt
-      const n = 14 + Math.floor(rand(0, 8));
-      for (let i = 0; i < n; i++) this._noise(d, t + i * (0.052 + i * 0.0012), 0.03, 0.55 * (1 - i / (n * 1.4)), 'bandpass', 1300, 4);
-    } else if (kind === 'owl') {              // Waldkauz "huu … hu-hu-huuuu"
-      this._tone(d, t, 440, 400, 0.7, 0.32, 'sine', 6);
-      const s = t + 2.2;
-      this._tone(d, s, 420, 410, 0.12, 0.22); this._tone(d, s + 0.25, 420, 410, 0.12, 0.22);
-      this._tone(d, s + 0.55, 430, 380, 0.9, 0.3, 'sine', 9);
     } else if (kind === 'snowplop') {         // Schnee rutscht vom Ast
       this._noise(d, t, 0.35, 0.5, 'lowpass', 500, 0.7, this.brown);
       this._noise(d, t + 0.02, 0.2, 0.18, 'bandpass', 1500, 1.2);
@@ -261,23 +225,9 @@ export class Soundscape {
         g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.4, s + 0.03); g.gain.exponentialRampToValueAtTime(0.001, s + 0.3);
         o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + 0.32);
       }
-    } else if (kind === 'fox') {                // Füchsin: gellender, abfallender Schrei
-      const n = 1 + Math.floor(rand(0, 3));
-      for (let i = 0; i < n; i++) {
-        const s = t + i * rand(1.2, 1.8), dur = rand(0.55, 0.85);
-        const o = ctx.createOscillator(); o.type = 'sawtooth';
-        o.frequency.setValueAtTime(700, s); o.frequency.linearRampToValueAtTime(1250, s + 0.12); o.frequency.exponentialRampToValueAtTime(520, s + dur);
-        const lfo = ctx.createOscillator(), lg = this._gain(28); lfo.frequency.value = 23; lfo.connect(lg).connect(o.frequency);
-        const bp = this._filt('bandpass', 1500, 1.8), g = this._gain(0);
-        g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.35, s + 0.06); g.gain.setTargetAtTime(0, s + dur * 0.7, 0.08);
-        o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + dur + 0.3); lfo.start(s); lfo.stop(s + dur + 0.3);
-      }
     } else if (kind === 'clink') {              // Eis zerspringt
       this._noise(d, t, 0.12, 0.6, 'highpass', 3500, 0.7);
       for (let i = 0; i < 5; i++) this._tone(d, t + rand(0, 0.12), rand(2800, 5200), rand(2600, 5000), rand(0.05, 0.14), 0.18, 'sine');
-    } else if (kind === 'stepsnow') {           // Schritt im Schnee: Knirschen
-      this._noise(d, t, 0.16, 0.7, 'bandpass', rand(900, 1500), 1.2);
-      this._noise(d, t + 0.03, 0.12, 0.45, 'lowpass', 400, 0.7, this.brown);
     } else if (kind === 'stepcrust') {          // Schritt auf Harsch: Kruste bricht hart und knackend
       this._noise(d, t, 0.05, 0.9, 'highpass', rand(1800, 2600), 0.9);
       for (let i = 0; i < 3; i++) this._noise(d, t + 0.015 + i * rand(0.012, 0.03), 0.025, 0.6, 'bandpass', rand(2200, 3800), 2.5);
@@ -293,6 +243,22 @@ export class Soundscape {
       this._noise(d, t, 0.16, 0.8, 'lowpass', 220, 0.8, this.brown);
       this._tone(d, t, 120, 70, 0.14, 0.4, 'sine');
       this._noise(d, t + 0.02, 0.03, 0.25, 'bandpass', 3200, 3);
+    } else if (kind === 'logs') {               // Holzscheite klappern aneinander (aufnehmen, ablegen)
+      const n = 3 + Math.floor(rand(0, 4));
+      for (let i = 0; i < n; i++) {
+        const s = t + i * rand(0.05, 0.14);
+        this._noise(d, s, 0.05, rand(0.35, 0.6), 'bandpass', rand(700, 1400), 3);
+        this._tone(d, s, rand(320, 520), rand(260, 420), 0.07, 0.18, 'triangle');
+      }
+    } else if (kind === 'scoop') {              // Schnee in den Topf schaufeln
+      this._noise(d, t, 0.22, 0.5, 'bandpass', rand(1200, 2000), 1.1);
+      this._noise(d, t + 0.05, 0.18, 0.35, 'lowpass', 500, 0.7, this.brown);
+      this._tone(d, t + rand(0.1, 0.2), 900, 850, 0.05, 0.06, 'triangle');   // Topfrand
+    } else if (kind === 'sizzle') {             // Wurst brutzelt über dem Feuer
+      for (let i = 0; i < 7; i++) this._noise(d, t + rand(0, 0.9), rand(0.02, 0.06), rand(0.15, 0.35), 'highpass', rand(3500, 6000), 0.8);
+      this._noise(d, t, 1.0, 0.12, 'bandpass', 4500, 0.6);
+    } else if (kind === 'splash') {             // Wasser schöpfen
+      for (let i = 0; i < 4; i++) this._noise(d, t + i * rand(0.08, 0.18), rand(0.08, 0.16), 0.35, 'bandpass', rand(600, 1600), 2);
     } else if (kind === 'chop') {               // Axt spaltet ein Scheit: harter Schlag, kurzes Holzknacken
       this._noise(d, t, 0.04, 0.9, 'bandpass', rand(1400, 2200), 1.5);
       this._noise(d, t, 0.14, 0.8, 'lowpass', 260, 0.8, this.brown);
@@ -301,21 +267,8 @@ export class Soundscape {
     } else if (kind === 'step') {               // Schritt auf Boden/Gras
       this._noise(d, t, 0.09, 0.6, 'lowpass', rand(350, 600), 0.8, this.brown);
       this._noise(d, t, 0.05, 0.2, 'highpass', 3000, 0.7);
-    } else if (kind === 'finch') {             // Gimpel "düh" bzw. Buchfink "pink"
-      const n = 1 + Math.floor(rand(0, 2));
-      for (let i = 0; i < n; i++) { const s = t + i * rand(0.35, 0.7), f = rand(1250, 1500); this._tone(d, s, f, f * 0.86, 0.22, 0.35, 'sine'); this._tone(d, s, f * 2, f * 1.7, 0.12, 0.06, 'sine'); }
     } else if (kind === 'flutter') {           // Vögel fliegen auf
       for (let i = 0; i < 9; i++) this._noise(d, t + i * 0.035 + rand(0, 0.01), 0.04, 0.5 * (1 - i / 10), 'bandpass', rand(500, 900), 1.2);
-    } else if (kind === 'buzzard') {           // Mäusebussard "hiäh", gedehnt und abfallend
-      const n = 1 + Math.floor(rand(0, 2));
-      for (let i = 0; i < n; i++) {
-        const s = t + i * rand(1.4, 2.2), dur = rand(0.9, 1.3);
-        const o = ctx.createOscillator(); o.type = 'sawtooth';
-        o.frequency.setValueAtTime(2300, s); o.frequency.linearRampToValueAtTime(2700, s + 0.1); o.frequency.exponentialRampToValueAtTime(1350, s + dur);
-        const bp = this._filt('bandpass', 2600, 2.2), g = this._gain(0);
-        g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.3, s + 0.08); g.gain.setTargetAtTime(0, s + dur * 0.75, 0.1);
-        o.connect(bp).connect(g).connect(d); o.start(s); o.stop(s + dur + 0.4);
-      }
     } else if (kind === 'squirrel') {          // Eichhörnchen keckert "tuk-tuk-tuk"
       const n = 5 + Math.floor(rand(0, 6));
       for (let i = 0; i < n; i++) this._noise(d, t + i * rand(0.08, 0.12), 0.035, 0.55, 'bandpass', rand(2200, 3000), 3);
@@ -329,19 +282,6 @@ export class Soundscape {
       this._noise(d, t, 0.6, 1, 'lowpass', 160, 0.8, this.brown);
       this._tone(d, t, 70, 38, 0.4, 0.8, 'sine');
       this._noise(d, t + 0.05, 0.35, 0.25, 'lowpass', 600, 0.7, this.brown);
-    } else if (kind === 'howl') {               // Wolf: langgezogenes Heulen, steigt an, hält, fällt ab
-      const n = 1 + Math.floor(rand(0, 2));
-      for (let i = 0; i < n; i++) {
-        const s = t + i * rand(4.5, 6), dur = rand(3.2, 4.6), f0 = rand(330, 400), f1 = f0 * rand(1.35, 1.6);
-        const o = ctx.createOscillator(); o.type = 'triangle';
-        o.frequency.setValueAtTime(f0, s); o.frequency.linearRampToValueAtTime(f1, s + 0.9); o.frequency.setValueAtTime(f1, s + dur * 0.6);
-        o.frequency.exponentialRampToValueAtTime(f0 * 0.8, s + dur);
-        const lfo = ctx.createOscillator(), lg = this._gain(4); lfo.frequency.value = 5.5; lfo.connect(lg).connect(o.frequency);
-        const lp = this._filt('lowpass', 1600, 0.8), g = this._gain(0);
-        g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.32, s + 0.7); g.gain.setValueAtTime(0.32, s + dur * 0.65); g.gain.linearRampToValueAtTime(0, s + dur);
-        o.connect(lp).connect(g).connect(d); o.start(s); o.stop(s + dur + 0.1); lfo.start(s); lfo.stop(s + dur + 0.1);
-        this._noise(d, s, dur, 0.035, 'bandpass', f1 * 2, 2);
-      }
     } else if (kind === 'stagbark') {          // Rotwild schreckt: tiefes, kurzes "böh"
       const n = 1 + Math.floor(rand(0, 2));
       for (let i = 0; i < n; i++) {
@@ -432,14 +372,7 @@ export class Soundscape {
     const lvl = s.water ? clamp(s.water.level / 0.45, 0.3, 2.8) * (1 - 0.8 * s.water.ice) : winter ? 0.5 : 1;   // Pegel und Eis
     this.streamG.gain.setTargetAtTime(0.4 * lvl * (wp.small ? 0.45 : 1) * sv.f / (1 + (sd / (9 * Math.sqrt(lvl))) ** 2), now, T);
     this.streamPan.pan.setTargetAtTime(sv.pan, now, T);
-    const rec = this.real && this.streamRecGain ? 1 : 0, recG = this.streamRecGain || 0;              // Aufnahme oder Synthese, weich umgeblendet
-    this.streamRec.gain.setTargetAtTime(rec * recG * 2.6, now, 0.3);       // 2,6: gleich laut wie die Synthese
-    this.streamSyn.gain.setTargetAtTime(1 - rec, now, 0.3);
-    for (const b of this.bubbles)
-      if (Math.random() < 0.25) {
-        b.bp.frequency.setTargetAtTime(b.base * rand(0.75, 1.45), now, 0.02);
-        b.g.gain.setTargetAtTime(rand(0.15, 0.9), now, 0.03);
-      }
+    this.streamRec.gain.setTargetAtTime((this.streamRecGain || 0) * 2.6, now, 0.3);   // 2,6: Pegel wie früher die Synthese
 
     // Lagerfeuer
     const fp = new THREE.Vector3(...s.firePos);

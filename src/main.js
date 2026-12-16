@@ -186,37 +186,139 @@ function updateKlo(dt, sunAlt, elapsed) {
   matCandle.emissiveIntensity = klo.lit * 0.6 * fl;
   if (klo.light) klo.light.intensity = klo.lit * 1.2 * fl;
 }
+// ---------- Regie der Kamerafahrt ----------
+// Statt fester Kurven: Einstellungen nacheinander. Ist gerade eine Person oder ein Tier zu sehen, fährt die Kamera
+// dorthin, umkreist sie langsam und folgt ihr; sonst die bisherigen Stationen (TOUR). Drehung, Neigung und Fahrt
+// sind auf langsame Höchstgeschwindigkeiten begrenzt. Als Blickwinkel nimmt sie den nächstliegenden freien.
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const director = { shot: null, station: 0, seen: new Map(), log: [] };
+let treeGrid = null;   // nahe Bäume (alle Voxel inkl. Nadeln) für die Sichtprüfung
+/** sichtbare Motive: Bewohner draußen, Wild auf der Lichtung, gelandete Vögel, Eichhörnchen */
+function subjects() {
+  const out = [];
+  const add = (key, kind, obj, pos, r) => { if (Math.hypot(pos[0], pos[2]) < 70) out.push({ key, kind, obj, pos, r }); };
+  residents.list.forEach((q, i) => { if (q.where === 'out' && q.fig.root.visible && Math.hypot(q.x, q.z) < 52) add('bewohner' + i, 'bewohner', q, [q.x, q.y + 1.0, q.z], 7.5); });
+  for (const H of wildlife.herds) H.deer.forEach((a, i) => { if (a.alive !== false) add(`${H.kind}${i}@${wildlife.herds.indexOf(H)}`, H.kind, a, [a.x, a.root.position.y + 0.8, a.z], 10); });
+  for (const [k, a] of [['fuchs', wildlife.fox], ['wolf', wildlife.wolf], ['hase', wildlife.hare]]) if (a && a.root && a.alive !== false) add(k, k, a, [a.x, a.root.position.y + 0.4, a.z], 8);
+  for (const G of wildlife.small) {
+    if (G.kind === 'vogel') { const m = G.list.find((q) => q.s === 'ground'); if (m) add('vogel', 'vogel', m, [m.x, m.y + 0.2, m.z], 5); }
+    if (G.kind === 'eichhorn') { const m = G.list[0]; if (m && m.s !== 'gone') add('eichhorn', 'eichhorn', m, [m.x, m.y + 0.3, m.z], 6); }
+  }
+  return out;
+}
+/** Sichtlinie frei? Gitter (Hütte, Gelände, nahe Bäume samt Nadeln) und Instanzbäume (Stamm, Krone grob) */
+function lineFree(a, b) {
+  const d = a.distanceTo(b), n = Math.ceil(d / 0.3);
+  for (let i = 2; i < n - 1; i++) {
+    _c.lerpVectors(a, b, i / n);
+    if (walker._solid(_c.x, _c.y, _c.z)) return false;
+    if (treeGrid) { const g = treeGrid, ix = Math.floor((_c.x - g.ox) / g.size), iy = Math.floor((_c.y - g.oy) / g.sy), iz = Math.floor((_c.z - g.oz) / g.size);
+      if (ix >= 0 && iy >= 0 && iz >= 0 && ix < g.nx && iy < g.ny && iz < g.nz && g.kind[ix + g.nx * iz + g.sxz * iy]) return false; }
+    const L = walker.trunkCell?.get(Math.floor(_c.x / 4) * 4096 + Math.floor(_c.z / 4));
+    if (L) for (const t of L) { const gy = t[3] - 18, crown = _c.y > gy + 5 ? 1.8 : 0; if (Math.hypot(_c.x - t[0], _c.z - t[1]) < t[2] + crown && _c.y < t[3]) return false; }
+  }
+  return true;
+}
+/** Kamera für Blickpunkt t, Abstand r, Neigung ph: Blickwinkel nahe am aktuellen, Sicht frei */
+function freeAngle(t, r, ph) {
+  const offs = [0]; for (let k = 1; k <= 9; k++) offs.push(k * 0.35, -k * 0.35);
+  for (const [rr, pp] of [[r, ph], [r * 0.75, ph - 0.2], [r * 1.3, ph - 0.35]])
+    for (const o of offs) {
+      const th = orbit.theta + o;
+      _b.set(t.x + rr * Math.sin(pp) * Math.sin(th), t.y + rr * Math.cos(pp), t.z + rr * Math.sin(pp) * Math.cos(th));
+      if (_b.y < heightAt(_b.x, _b.z) + 1) continue;
+      if (lineFree(t, _b)) return { th, r: rr, ph: pp };
+    }
+  return null;
+}
+function nextShot() {
+  const now = performance.now() / 1000;
+  const subs = subjects().filter((q) => now - (director.seen.get(q.key) ?? -1e9) > 40);
+  // Tiere zuerst (seltener), dann Bewohner; jeweils zufällig
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const animals = subs.filter((q) => q.kind !== 'bewohner'), people = subs.filter((q) => q.kind === 'bewohner');
+  for (const q of [...(animals.length ? [pick(animals)] : []), ...(people.length ? [pick(people)] : [])]) {
+    _a.set(...q.pos);
+    const ang = freeAngle(_a, q.r, 1.2);
+    if (!ang) continue;
+    director.seen.set(q.key, now);
+    director.log.push(`${state.hours.toFixed(1)} ${q.key}`); if (director.log.length > 20) director.log.shift();
+    return { kind: q.kind, key: q.key, obj: q.obj, get: () => (q.kind === 'bewohner' ? (q.obj.where === 'out' ? [q.obj.x, q.obj.y + 1.0, q.obj.z] : null)
+      : q.obj.s === 'gone' || q.obj.alive === false ? null : q.obj.root ? [q.obj.x, q.obj.root.position.y + (q.pos[1] - q.obj.root.position.y), q.obj.z] : [q.obj.x, q.obj.y + 0.2, q.obj.z]),
+      th: ang.th, r: ang.r, ph: ang.ph, spin: (Math.random() < 0.5 ? -1 : 1) * 0.03, dur: 14 + Math.random() * 8, t: 0, lost: 0 };
+  }
+  // sonst die nächste Station der bisherigen Kamerafahrt
+  const w = TOUR[director.station++ % TOUR.length];
+  const gy = (x, z) => (Math.abs(x) < 5 && Math.abs(z) < 4 ? 0 : heightAt(x, z));
+  const P = new THREE.Vector3(w.p[0], gy(w.p[0], w.p[2]) + w.p[1], w.p[2]), T = new THREE.Vector3(w.t[0], gy(w.t[0], w.t[2]) + w.t[1], w.t[2]);
+  _v.copy(P).sub(T);
+  const r = _v.length();
+  director.log.push(`${state.hours.toFixed(1)} Station ${w.name}`); if (director.log.length > 20) director.log.shift();
+  return { kind: 'station', key: w.name, in: !!w.in, tgt: [T.x, T.y, T.z], get() { return this.tgt; },
+    th: Math.atan2(_v.x, _v.z), r, ph: Math.acos(clamp(_v.y / r, -1, 1)), spin: w.in ? 0 : 0.015, dur: w.in ? 12 : 9, t: 0, lost: 0 };
+}
+function directorUpdate(dt) {
+  let S = director.shot;
+  // Einstellung beenden: Zeit um (erst nach der Anfahrt gezählt), Motiv weg oder dauerhaft verdeckt
+  if (S) {
+    const p = S.get();
+    if (!p) S.lost += 3;
+    else {
+      orbit.goalTarget.set(...p);
+      const arrived = orbit.target.distanceTo(orbit.goalTarget) < 1.5;
+      if (arrived) S.t += dt;
+      S.th += S.spin * dt;
+      if (S.kind !== 'station' && (S.chk = (S.chk || 0) - dt) <= 0) {       // ab und zu Sicht prüfen, ggf. Blickwinkel wechseln
+        S.chk = 1;
+        _b.set(orbit.target.x + orbit.r * Math.sin(orbit.phi) * Math.sin(orbit.theta), orbit.target.y + orbit.r * Math.cos(orbit.phi), orbit.target.z + orbit.r * Math.sin(orbit.phi) * Math.cos(orbit.theta));
+        if (!lineFree(orbit.target, _b)) { S.lost += 1; const a = freeAngle(orbit.goalTarget, S.r, S.ph); if (a) Object.assign(S, { th: a.th, r: a.r, ph: a.ph }); }
+        else S.lost = Math.max(0, S.lost - 1);
+      }
+    }
+    if (S.t > S.dur || S.lost > 4) S = null;
+  }
+  if (!S) { S = director.shot = nextShot(); orbit.goalTarget.set(...S.get()); }
+  // weite Wege: etwas höher und weiter weg fahren (über Hindernisse, ruhiger Überblick)
+  const travel = smoothstep(4, 14, orbit.target.distanceTo(orbit.goalTarget));
+  let th = S.th;
+  while (th - orbit.theta > Math.PI) th -= Math.PI * 2;
+  while (th - orbit.theta < -Math.PI) th += Math.PI * 2;
+  Object.assign(orbit, { gTheta: th, gPhi: lerp(S.ph, Math.min(S.ph, 0.95), travel), gR: lerp(S.r, Math.max(S.r, 14), travel) });
+  state.tourCut = S.in ? 1 - smoothstep(0.5, 3, orbit.target.distanceTo(orbit.goalTarget)) : 0;
+}
+window.__director = director;
+
 function updateCamera(dt, elapsed) {
   const idle = performance.now() - orbit.lastInput > 10000;
   if (state.intro >= 0 && !idle) state.intro = -1;          // Nutzer greift ein: Anflug beenden
   state.tourCut = 0;
-  if (state.tour && idle && tourCurves) {
-    let e = 1;
-    if (state.intro >= 0) {
-      if (!state.building) state.intro += dt;
-      const t = Math.min(1, state.intro / INTRO_SEC);
-      e = t * t * (3 - 2 * t);
-      if (t >= 1) state.intro = -1;
-    } else if (!state.building) state.tourT += dt;
-    const pose = tourPose(state.tourT);
-    state.tourCut = pose.cut;
+  const auto = state.tour && idle && tourCurves;
+  if (auto && state.intro >= 0) {                            // Anflug: von weit oben in die erste Station hineinzoomen (ohne Drehung)
+    if (!state.building) state.intro += dt;
+    const t = Math.min(1, state.intro / INTRO_SEC), e = t * t * (3 - 2 * t);
+    const pose = tourPose(0);
     _v.copy(pose.p).sub(pose.t);
-    let r = _v.length(), th = Math.atan2(_v.x, _v.z), ph = Math.acos(clamp(_v.y / r, -1, 1));
-    if (e < 1) {                                              // Anflug: von weit oben in die Fahrt hineinzoomen
-      r = INTRO_R * Math.pow(r / INTRO_R, e);
-      ph = lerp(INTRO_PHI, ph, e);
-      th += (1 - e) * 2.2;
-    }
-    while (th - orbit.theta > Math.PI) th -= Math.PI * 2;
-    while (th - orbit.theta < -Math.PI) th += Math.PI * 2;
-    Object.assign(orbit, { gTheta: th, gPhi: ph, gR: r });
+    const r = _v.length(), th = Math.atan2(_v.x, _v.z), ph = Math.acos(clamp(_v.y / r, -1, 1));
+    Object.assign(orbit, { gTheta: th, gPhi: lerp(INTRO_PHI, ph, e), gR: INTRO_R * Math.pow(r / INTRO_R, e) });
     orbit.goalTarget.copy(pose.t);
+    if (t >= 1) { state.intro = -1; director.station = 1; director.shot = null; }
+  } else if (auto && !state.building) directorUpdate(dt);
+  if (auto && state.intro < 0) {
+    // Regie: weich und mit Höchstgeschwindigkeit (keine schnellen Schwenks)
+    const ks = 1 - Math.exp(-dt * 1.2);
+    orbit.theta += clamp((orbit.gTheta - orbit.theta) * ks, -0.22 * dt, 0.22 * dt);
+    orbit.phi += clamp((orbit.gPhi - orbit.phi) * ks, -0.12 * dt, 0.12 * dt);
+    orbit.r += clamp((orbit.gR - orbit.r) * ks, -2.5 * dt, 2.5 * dt);
+    _a.copy(orbit.goalTarget).sub(orbit.target);
+    const d = _a.length(), step = Math.min(d * ks, 3.5 * dt);
+    if (d > 1e-4) orbit.target.addScaledVector(_a, step / d);
+  } else {
+    const k = 1 - Math.exp(-dt * 6);
+    orbit.theta += (orbit.gTheta - orbit.theta) * k;
+    orbit.phi += (orbit.gPhi - orbit.phi) * k;
+    orbit.r += (orbit.gR - orbit.r) * k;
+    orbit.target.lerp(orbit.goalTarget, k);
   }
-  const k = 1 - Math.exp(-dt * 6);
-  orbit.theta += (orbit.gTheta - orbit.theta) * k;
-  orbit.phi += (orbit.gPhi - orbit.phi) * k;
-  orbit.r += (orbit.gR - orbit.r) * k;
-  orbit.target.lerp(orbit.goalTarget, k);
   const sp = Math.sin(orbit.phi);
   camera.position.set(
     orbit.target.x + orbit.r * sp * Math.sin(orbit.theta),
@@ -353,6 +455,7 @@ async function build(season) {
   console.info('[karlshuette] Vegetation', world.veg, 'Wasserfelder', world.water.length / 7, 'Eiszapfen', icicles.list.length);
   await step('Voxel verbinden …');
   addGeo(group, meshGrid(world.grid, { occluders: [world.trees] }));
+  treeGrid = world.trees;
   // nahe Bäume: jedem Eckpunkt den Fußpunkt des nächsten Baums mitgeben (für die Windbiegung)
   {
     const res = meshGrid(world.trees);
@@ -889,7 +992,11 @@ const placeSound = (kind, base, x, y, z) => {
 wildlife.onSound = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
 birds.onCall = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
 forest.onSound = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
-residents.onSound = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
+residents.onSound = (kind, x, y, z) => {
+  // Schritte: im Schnee knirschen, auf Harsch knacken, sonst Boden/Gras
+  if (kind === 'step' && state.season === 'winter' && snowpack.mesh && snowpack.topAt(x, z) > y - 0.3) kind = snowpack.crustVis > 0.4 ? 'stepcrust' : 'stepsnow';
+  placeSound(kind, undefined, x, y, z);
+};
 icicles.onBreak = (x, y, z, len) => placeSound('clink', 0.15 + len * 0.8, x, y, z);
 snowpack.onSound = (kind, x, y, z) => placeSound(kind, kind === 'thump' ? 0.9 : 0.7, x, y, z);
 snowpack.onAvalanche = (x0, z0, x1, z1) => icicles.breakIn(x0, z0, x1, z1);
@@ -922,19 +1029,12 @@ soundBtn.addEventListener('click', () => {
 });
 if (qs.has('mute')) state.sound = false;
 syncSound();
-// Tierrufe: echte Aufnahmen oder synthetisch (?ton=echt|synth)
 // Steuerbox: eingeklappt bis auf Uhrzeit und Monat; Maus darüber klappt sie auf, auf Touch-Geräten ein Tippen auf die Uhrzeit
 {
   const panel = document.getElementById('panel');
   panel.querySelector('.clockrow').addEventListener('click', () => panel.classList.toggle('open'));
   document.addEventListener('pointerdown', (e) => { if (!panel.contains(e.target)) panel.classList.remove('open'); });
 }
-const recBtn = document.getElementById('rec');
-if (qs.get('ton') === 'synth') sound.real = false;
-if (qs.get('ton') === 'echt') sound.real = true;
-const syncRec = () => { recBtn.classList.toggle('on', sound.real); recBtn.textContent = sound.real ? '🎙 Aufnahmen' : '🎙 synthetisch'; };
-recBtn.addEventListener('click', () => { sound.real = !sound.real; syncRec(); });
-syncRec();
 {
   const box = document.getElementById('credits'), list = document.getElementById('creditsList');
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
