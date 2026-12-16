@@ -372,7 +372,7 @@ export class Soundscape {
     const lvl = s.water ? clamp(s.water.level / 0.45, 0.3, 2.8) * (1 - 0.8 * s.water.ice) : winter ? 0.5 : 1;   // Pegel und Eis
     this.streamG.gain.setTargetAtTime(0.4 * lvl * (wp.small ? 0.45 : 1) * sv.f / (1 + (sd / (9 * Math.sqrt(lvl))) ** 2), now, T);
     this.streamPan.pan.setTargetAtTime(sv.pan, now, T);
-    this.streamRec.gain.setTargetAtTime((this.streamRecGain || 0) * 2.6, now, 0.3);   // 2,6: Pegel wie früher die Synthese
+    this.streamRec.gain.setTargetAtTime((this.streamRecGain || 0) * 1.3, now, 0.3);   // halb so laut wie die frühere Synthese (Wunsch 16.12.2026)
 
     // Lagerfeuer
     const fp = new THREE.Vector3(...s.firePos);

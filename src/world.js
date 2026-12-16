@@ -204,80 +204,170 @@ function crownStart(g, Hv, R, extra) {
   return Math.max(1, Math.floor(Hv * f));
 }
 
-export function spruce(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
-  const trunkW = Rv > 9 ? 1 : 0;
-  for (let y = 0; y < Hv * 0.93; y++)
-    for (let dx = -trunkW; dx <= trunkW; dx++)
-      for (let dz = -trunkW; dz <= trunkW; dz++)
-        g.set(cx + dx, by + y, cz + dz, K.WOOD, vary(0x4a3a2f, 0.1, hash3(cx + dx, y, cz + dz)));
+/** Feiner als 25 cm (nahe Bäume bei der Hütte, 12,5 cm): Maße in Metern statt fester Voxelzahlen, Rinde, Wurzelanläufe */
+const fineQ = (g) => Math.max(1, 0.25 / g.size);
+/** Wurzelanläufe: flache Holzrippen, die vom Stamm schräg in den Boden laufen */
+function rootFlares(g, cx, by, cz, rv, col, R) {
+  const n = 4 + Math.floor(R() * 3), a0 = R() * Math.PI * 2;
+  for (let k = 0; k < n; k++) {
+    const a = a0 + k * Math.PI * 2 / n + (R() - 0.5) * 0.5, L = rv + (0.5 + R() * 0.6) / g.size;
+    for (let t = rv * 0.6; t <= L; t += 0.5) {
+      const h = Math.round((1 - (t - rv * 0.6) / (L - rv * 0.6)) * rv * 1.1);
+      const x = cx + Math.round(Math.cos(a) * t), z = cz + Math.round(Math.sin(a) * t);
+      for (let y = -1; y <= h; y++) g.set(x, by + y, z, K.WOOD, col(x, y, z));
+    }
+  }
+}
+/** runder, sich verjüngender Stamm (nur fein) */
+function trunkDisc(g, cx, y, cz, r, col) {
+  const ri = Math.ceil(r);
+  for (let dx = -ri; dx <= ri; dx++) for (let dz = -ri; dz <= ri; dz++)
+    if (dx * dx + dz * dz <= r * r + 0.35) g.set(cx + dx, y, cz + dz, K.WOOD, col(cx + dx, y, cz + dz));
+}
+
+/** V (optional, nur nahe Bäume): Abwechslung je Baum – Schiefstand, einseitige Krone, Zwiesel, dürre Spitze,
+ *  Astdichte, Helligkeit. Ohne V und ab 25 cm Voxel entspricht die Form genau der bisherigen (Instanzbäume). */
+export function spruce(g, cx, by, cz, Hv, Rv, R, winterFrost = false, V = null) {
+  const q = fineQ(g), fine = q > 1;
+  const trunkW = Rv / q > 9 ? 1 : 0;
+  const off = (y) => (V ? [Math.round(V.lean[0] * y), Math.round(V.lean[1] * y)] : [0, 0]);
+  const topY = V && V.dead ? Math.floor(Hv * (1 - V.dead)) : Hv;
+  const forkY = V && V.fork ? Math.floor(Hv * 0.68) : Infinity;
+  const fd = V && V.fork ? [Math.cos(V.forkDir), Math.sin(V.forkDir)] : [0, 0];
+  const fOff = (y) => (y <= forkY ? 0 : Math.min(1, (y - forkY) / (0.12 * Hv)) * 0.45 / g.size);
+  const bark = (x, y, z) => {
+    let c = vary(0x4a3a2f, 0.1, hash3(x, y, z));
+    if (fine) { if (hash3(x, y >> 1, z) < 0.28) c = shade(c, 0.76); else if (hash3(x + 7, y >> 2, z) < 0.16) c = mixc(c, 0x7c4e33, 0.5); }   // Schuppenborke
+    return c;
+  };
+  const trunkTop = V && V.dead ? Math.floor(Hv * (1 - V.dead * 0.35)) : Hv * 0.93;
+  const rv0 = (trunkW ? 0.37 : 0.13) / g.size;
+  for (let y = 0; y < trunkTop; y++) {
+    const [ox, oz] = off(y);
+    for (const sg of y > forkY ? [1, -1] : [0]) {
+      const x0 = cx + ox + Math.round(fd[0] * fOff(y) * sg), z0 = cz + oz + Math.round(fd[1] * fOff(y) * sg);
+      if (!fine) {
+        for (let dx = -trunkW; dx <= trunkW; dx++)
+          for (let dz = -trunkW; dz <= trunkW; dz++)
+            g.set(x0 + dx, by + y, z0 + dz, K.WOOD, V && y > topY ? vary(0x77716a, 0.08, hash3(x0 + dx, y, z0 + dz)) : vary(0x4a3a2f, 0.1, hash3(cx + dx, y, cz + dz)));
+      } else trunkDisc(g, x0, by + y, z0, Math.max(0.5, rv0 * (1 - 0.6 * y / Hv) * (sg ? 0.72 : 1)), y > topY ? (x, yy, z) => vary(0x77716a, 0.08, hash3(x, yy, z)) : bark);
+    }
+  }
+  if (fine && Hv * g.size > 6) rootFlares(g, cx, by, cz, rv0, bark, R);
   const crownBase = crownStart(g, Hv, R, 0);
-  if (Hv * g.size > 6) trunkDetails(g, cx, by, cz, trunkW, crownBase, R);
+  if (Hv * g.size > 6) trunkDetails(g, cx, by, cz, fine ? Math.ceil(rv0) : trunkW, crownBase, R);
   const period = Math.max(2, Math.round(Hv / 13));
   const sect = [];
-  for (let w = 0; w < 64; w++) { const a = []; for (let s = 0; s < 8; s++) a.push(0.72 + R() * 0.42); sect.push(a); }
+  for (let w = 0; w < 64; w++) { const a = []; for (let s = 0; s < 8; s++) a.push((0.72 + R() * 0.42) * (V ? V.dense : 1)); sect.push(a); }
   const tint = R();
-  const base = mixc(0x21412b, 0x2c4a2a, tint), tip = mixc(0x355d38, 0x3f6134, tint);
-  for (let y = crownBase; y <= Hv; y++) {
+  let base = mixc(0x21412b, 0x2c4a2a, tint), tip = mixc(0x355d38, 0x3f6134, tint);
+  if (V) { base = shade(base, V.bright); tip = shade(tip, V.bright); }
+  for (let y = crownBase; y <= topY; y++) {
     const t = (y - crownBase) / (Hv - crownBase);
     const Rl = Rv * Math.pow(1 - t, 1.02);
     const ph = (y - crownBase) % period, wi = Math.floor((y - crownBase) / period) % 64;
-    const Rr = Rl * (1 - 0.48 * (ph / period)) + 0.55;
-    const Ri = Math.ceil(Rr);
-    for (let dx = -Ri; dx <= Ri; dx++)
-      for (let dz = -Ri; dz <= Ri; dz++) {
-        const d = Math.hypot(dx, dz);
-        if (d > Rr) continue;
-        const s = Math.floor(((Math.atan2(dz, dx) + Math.PI) / (Math.PI * 2)) * 8) % 8;
-        if (d > 1.2 && d > Rr * sect[wi][s]) continue;
-        const outer = d > Rr - 1.6;
-        if (outer && hash3(cx + dx, by + y, cz + dz) < 0.12) continue;
-        let c = outer ? tip : base;
-        c = vary(c, 0.13, hash3(cx + dx * 3, by + y, cz + dz));
-        if (ph === period - 1) c = shade(c, 0.82);
-        if (winterFrost && outer && hash3(dx, y, dz + cx) < 0.08) c = mixc(c, 0xdfe8ef, 0.6);
-        if (outer && t < 0.45 && hash3(cx + dx, by + y * 3, cz + dz) < 0.03) {          // Bartflechten in der unteren Krone
-          c = vary(LICHEN, 0.08, hash3(dx, y, dz));
-          if (g.size <= 0.5 && !g.get(cx + dx, by + y - 1, cz + dz)) g.set(cx + dx, by + y - 1, cz + dz, K.LEAF, vary(LICHEN, 0.1, hash3(dx, y, dz + 1)));
+    const Rr0 = Rl * (1 - 0.48 * (ph / period)) + 0.55 * q;
+    const [ox, oz] = off(y);
+    for (const sg of y > forkY ? [1, -1] : [0]) {
+      const Rr = Rr0 * (sg ? 0.62 : 1), A = V ? V.asym.a : 0;
+      const mx = cx + ox + Math.round(fd[0] * fOff(y) * sg), mz = cz + oz + Math.round(fd[1] * fOff(y) * sg);
+      const Ri = Math.ceil(Rr * (1 + A));
+      for (let dx = -Ri; dx <= Ri; dx++)
+        for (let dz = -Ri; dz <= Ri; dz++) {
+          const d = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
+          let RrA = A ? Rr * (1 + A * Math.cos(ang - V.asym.dir)) : Rr;   // einseitige Krone (zum Licht)
+          if (fine) RrA *= 0.86 + 0.24 * hash3(mx + dx, (by + y) >> 1, mz + dz);   // ausgefranste Astspitzen statt glatter Teller
+          if (d > RrA) continue;
+          const s = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 8) % 8;
+          if (d > 1.2 * q && d > RrA * sect[wi][s]) continue;
+          const outer = d > RrA - 1.6 * q;
+          const x = mx + dx, z = mz + dz;
+          if (outer && hash3(x, by + y, z) < 0.12) continue;
+          let c = outer ? tip : base;
+          c = vary(c, 0.13, hash3(mx + dx * 3, by + y, z));   // wie bisher: hash3(cx + dx * 3, …)
+          if (ph === period - 1) c = shade(c, 0.82);
+          if (winterFrost && outer && hash3(dx, y, dz + cx) < 0.08) c = mixc(c, 0xdfe8ef, 0.6);
+          if (outer && t < 0.45 && hash3(x, by + y * 3, z) < (fine ? 0.01 : 0.03)) {          // Bartflechten in der unteren Krone
+            c = vary(LICHEN, 0.08, hash3(dx, y, dz));
+            if (g.size <= 0.5 && !g.get(x, by + y - 1, z)) g.set(x, by + y - 1, z, K.LEAF, vary(LICHEN, 0.1, hash3(dx, y, dz + 1)));
+          }
+          g.set(x, by + y, z, K.LEAF, c);
+          if (fine && outer) {
+            if (t > 0.1 && t < 0.85 && hash3(x, y * 5, z) < 0.2) {             // Behang: hängende Zweige unter den Ästen
+              const n = 1 + (hash3(x, y, z * 7) < 0.4 ? 1 : 0);
+              for (let k = 1; k <= n; k++) if (!g.get(x, by + y - k, z)) g.set(x, by + y - k, z, K.LEAF, shade(vary(base, 0.1, hash3(x, y - k, z)), 0.9));
+            }
+            if (t > 0.7 && hash3(x + 3, y, z) < 0.03 && !g.get(x, by + y - 1, z)) g.set(x, by + y - 1, z, K.LEAF, vary(0x6b4226, 0.1, hash3(x, y, z)));   // Zapfen
+          }
         }
-        g.set(cx + dx, by + y, cz + dz, K.LEAF, c);
-      }
+    }
   }
-  for (let y = Hv + 1; y <= Hv + 2; y++) g.set(cx, by + y, cz, K.LEAF, tip);
+  if (!V || !V.dead) {
+    for (const sg of V && V.fork ? [1, -1] : [0]) {
+      const [ox, oz] = off(topY);
+      const mx = cx + ox + Math.round(fd[0] * fOff(topY) * sg), mz = cz + oz + Math.round(fd[1] * fOff(topY) * sg);
+      for (let y = topY + 1; y <= topY + 2 * q; y++) g.set(mx, by + y, mz, K.LEAF, tip);
+    }
+  }
 }
 
 // ---------- Weißtanne: silbergraue Rinde, waagrechte Astetagen, walzenförmig, flache Krone ----------
-export function silverFir(g, cx, by, cz, Hv, Rv, R, winterFrost = false) {
-  const trunkW = Rv > 9 ? 1 : 0;
-  for (let y = 0; y < Hv * 0.95; y++)
-    for (let dx = -trunkW; dx <= trunkW; dx++)
-      for (let dz = -trunkW; dz <= trunkW; dz++)
-        g.set(cx + dx, by + y, cz + dz, K.WOOD, vary(0x8a877f, 0.08, hash3(cx + dx, y, cz + dz)));
+export function silverFir(g, cx, by, cz, Hv, Rv, R, winterFrost = false, V = null) {
+  const q = fineQ(g), fine = q > 1;
+  const trunkW = Rv / q > 9 ? 1 : 0;
+  const off = (y) => (V ? [Math.round(V.lean[0] * y), Math.round(V.lean[1] * y)] : [0, 0]);
+  const topY = V && V.dead ? Math.floor(Hv * (1 - V.dead)) : Hv;
+  const bark = (x, y, z) => {
+    let c = vary(0x8a877f, 0.08, hash3(x, y, z));
+    if (fine && ((x * 3 + z * 5) & 3) === 0 && hash3(x, y >> 2, z) < 0.5) c = shade(c, 0.8);   // feine Längsrisse in der silbergrauen Rinde
+    return c;
+  };
+  const rv0 = (trunkW ? 0.36 : 0.13) / g.size;
+  const trunkTop = V && V.dead ? Math.floor(Hv * (1 - V.dead * 0.35)) : Hv * 0.95;
+  for (let y = 0; y < trunkTop; y++) {
+    const [ox, oz] = off(y);
+    if (!fine) {
+      for (let dx = -trunkW; dx <= trunkW; dx++)
+        for (let dz = -trunkW; dz <= trunkW; dz++)
+          g.set(cx + ox + dx, by + y, cz + oz + dz, K.WOOD, vary(0x8a877f, 0.08, hash3(cx + dx, y, cz + dz)));
+    } else trunkDisc(g, cx + ox, by + y, cz + oz, Math.max(0.5, rv0 * (1 - 0.55 * y / Hv)), bark);
+  }
+  if (fine && Hv * g.size > 6) rootFlares(g, cx, by, cz, rv0, bark, R);
   const crownBase = crownStart(g, Hv, R, 0.04);
-  if (Hv * g.size > 6) trunkDetails(g, cx, by, cz, trunkW, crownBase, R);
+  if (Hv * g.size > 6) trunkDetails(g, cx, by, cz, fine ? Math.ceil(rv0) : trunkW, crownBase, R);
   const period = Math.max(2, Math.round(Hv / 10));
   const tint = R();
-  const base = mixc(0x1c3a2c, 0x23402f, tint), tip = mixc(0x355847, 0x3d6150, tint);
+  let base = mixc(0x1c3a2c, 0x23402f, tint), tip = mixc(0x355847, 0x3d6150, tint);
+  if (V) { base = shade(base, V.bright); tip = shade(tip, V.bright); }
   const sect = [];
-  for (let w = 0; w < 64; w++) { const a = []; for (let s = 0; s < 8; s++) a.push(0.78 + R() * 0.3); sect.push(a); }
-  for (let y = crownBase; y <= Hv; y++) {
+  for (let w = 0; w < 64; w++) { const a = []; for (let s = 0; s < 8; s++) a.push((0.78 + R() * 0.3) * (V ? V.dense : 1)); sect.push(a); }
+  for (let y = crownBase; y <= topY; y++) {
     const t = (y - crownBase) / (Hv - crownBase);
     let Rl = Rv * (t < 0.72 ? 0.92 - 0.3 * t : 0.7 * Math.pow(Math.max(0, (1 - t) / 0.28), 0.5));   // walzenförmig, oben stumpf
+    if (V && V.flatTop && t > 0.86) Rl = Math.max(Rl, Rv * 0.5);                                     // Storchennest: alte Tanne mit flacher Spitze
     const ph = (y - crownBase) % period, wi = Math.floor((y - crownBase) / period) % 64;
-    if (ph >= Math.ceil(period * 0.55) && t < 0.8) Rl = 0.6;                                         // Lücke zwischen den Etagen
-    const Rr = Rl * (1 - 0.3 * (ph / period)) + 0.5, Ri = Math.ceil(Rr);
+    if (ph >= Math.ceil(period * 0.55) && t < 0.8) Rl = 0.6 * q;                                     // Lücke zwischen den Etagen
+    const Rr = Rl * (1 - 0.3 * (ph / period)) + 0.5 * q, A = V ? V.asym.a : 0, Ri = Math.ceil(Rr * (1 + A));
+    const [ox, oz] = off(y);
     for (let dx = -Ri; dx <= Ri; dx++)
       for (let dz = -Ri; dz <= Ri; dz++) {
-        const d = Math.hypot(dx, dz);
-        if (d > Rr) continue;
-        const s = Math.floor(((Math.atan2(dz, dx) + Math.PI) / (Math.PI * 2)) * 8) % 8;
-        if (d > 1.2 && d > Rr * sect[wi][s]) continue;
-        const outer = d > Rr - 1.5;
-        if (outer && hash3(cx + dx, by + y, cz + dz) < 0.1) continue;
-        let c = vary(outer ? tip : base, 0.1, hash3(cx + dx * 3, by + y, cz + dz));
+        const d = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
+        let RrA = A ? Rr * (1 + A * Math.cos(ang - V.asym.dir)) : Rr;
+        if (fine) RrA *= 0.86 + 0.24 * hash3(cx + ox + dx, (by + y) >> 1, cz + oz + dz);
+        if (d > RrA) continue;
+        const s = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 8) % 8;
+        if (d > 1.2 * q && d > RrA * sect[wi][s]) continue;
+        const outer = d > RrA - 1.5 * q;
+        const x = cx + ox + dx, z = cz + oz + dz;
+        if (outer && hash3(x, by + y, z) < 0.1) continue;
+        let c = vary(outer ? tip : base, 0.1, hash3(cx + ox + dx * 3, by + y, z));
         if (ph === 0) c = mixc(c, 0x8da698, 0.22);                       // silbrige Nadelunterseite
         if (winterFrost && outer && hash3(dx, y, dz + cx) < 0.08) c = mixc(c, 0xdfe8ef, 0.6);
-        if (outer && t < 0.5 && hash3(cx + dx, by + y * 3, cz + dz) < 0.035) c = vary(LICHEN, 0.08, hash3(dx, y, dz));
-        g.set(cx + dx, by + y, cz + dz, K.LEAF, c);
+        if (outer && t < 0.5 && hash3(x, by + y * 3, z) < (fine ? 0.012 : 0.035)) c = vary(LICHEN, 0.08, hash3(dx, y, dz));
+        g.set(x, by + y, z, K.LEAF, c);
+        // aufrechte Zapfen auf den oberen Ästen
+        if (fine && outer && t > 0.75 && ph === period - 1 && hash3(x + 5, y, z) < 0.04)
+          for (let k = 1; k <= 2; k++) if (!g.get(x, by + y + k, z)) g.set(x, by + y + k, z, K.LEAF, vary(0x5c4a3b, 0.08, hash3(x, y + k, z)));
       }
   }
 }
@@ -300,24 +390,35 @@ function sapling(g, cx, by, cz, Hv, R, winter) {
 }
 
 // ---------- Laubbaum ohne Laub (Birke/Buche) bzw. mit Laub im Sommer ----------
-function branchTree(g, cx, by, cz, Hv, R, type, season, bush = false) {
+function branchTree(g, cx, by, cz, Hv, R, type, season, bush = false, V = null) {
   const winter = season === 'winter';
+  const q = fineQ(g), fine = q > 1;
   const trunkCol = type === 'birch' ? 0xe6e2d8 : 0x8a8781;
   const twigCol = type === 'birch' ? 0x5c3f37 : 0x6a625b;
   const leafCol = type === 'birch' ? 0x7fa443 : 0x5d8a3a;
+  const lowBark = 1.3 / g.size;                                   // Birke: unten dunkle, rissige Borke
   const put = (x, y, z, rad) => {
     const xi = Math.round(x), yi = Math.round(y), zi = Math.round(z);
     let c;
     if (rad >= 1 && !bush) {
       c = trunkCol;
-      if (type === 'birch' && hash3(xi, yi, zi) < 0.18) c = 0x2b2826;
+      if (type === 'birch') {
+        if (!fine) { if (hash3(xi, yi, zi) < 0.18) c = 0x2b2826; }
+        else {
+          if (yi % 4 === 0 && hash3(xi >> 1, yi, zi >> 1) < 0.6) c = 0x2b2826;                  // schwarze Querstreifen
+          if (yi - by < lowBark * (0.7 + 0.5 * hash3(xi, 3, zi)) && hash3(xi, yi, zi) < 0.7) c = mixc(c, 0x3b3633, 0.75);
+        }
+      } else if (fine && hash3(xi >> 1, yi >> 1, zi) < 0.14) c = mixc(c, 0xb9b6ae, 0.6);         // Buche: hellere Flecken
       c = vary(c, 0.06, hash3(xi, yi, zi + 1));
     } else {
       c = vary(twigCol, 0.12, hash3(xi, yi, zi));
       if (winter && hash3(xi, yi, zi + 3) < 0.45) c = mixc(c, 0xe3eaf0, 0.65); // Raureif
     }
     const k = rad >= 1 ? K.WOOD : K.TWIG;
-    if (rad >= 1.5 && type !== 'birch' && g.size <= 0.3) {
+    if (fine) {
+      const w = rad >= 1.5 ? (type === 'birch' ? 2 : 4) : rad >= 1 ? 2 : 1, o = -Math.floor((w - 1) / 2);
+      for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < w; dz++) g.set(xi + o + dx, yi, zi + o + dz, k, c);
+    } else if (rad >= 1.5 && type !== 'birch' && g.size <= 0.3) {
       for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) g.set(xi + dx, yi, zi + dz, k, c);
     } else g.set(xi, yi, zi, k, c);
   };
@@ -332,16 +433,17 @@ function branchTree(g, cx, by, cz, Hv, R, type, season, bush = false) {
       grow(x, y, z, ndx / l, ndy / l, ndz / l, Math.max(2, Math.round(len * (0.62 + R() * 0.2))), rad - 0.7, depth - 1);
     }
   };
+  const lx = V ? V.lean[0] * 3 : 0, lz = V ? V.lean[1] * 3 : 0;
   if (bush) {
     for (let i = 0; i < 4; i++) {
       const a = R() * Math.PI * 2;
       grow(cx, by, cz, Math.cos(a) * 0.5, 0.85, Math.sin(a) * 0.5, Math.max(2, Math.round(Hv * 0.5)), 0, 2);
     }
-  } else grow(cx, by, cz, (R() - 0.5) * 0.15, 1, (R() - 0.5) * 0.15, Math.round(Hv * 0.45), 1.6, 4);
+  } else grow(cx, by, cz, (R() - 0.5) * 0.15 + lx, 1, (R() - 0.5) * 0.15 + lz, Math.round(Hv * 0.45), 1.6, fine ? 5 : 4);
   if (!winter)
     for (const [x, y, z] of leaves) {
-      const r = bush ? 1.6 : 2.2 + R() * 1.6;
-      for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) for (let dz = -3; dz <= 3; dz++) {
+      const r = (bush ? 1.6 : 2.2 + R() * 1.6) * (fine ? q * 0.8 : 1), ri = fine ? Math.ceil(r) : 3;   // grob wie bisher (±3)
+      for (let dx = -ri; dx <= ri; dx++) for (let dy = -ri; dy <= ri; dy++) for (let dz = -ri; dz <= ri; dz++) {
         if (Math.hypot(dx, dy * 1.2, dz) > r) continue;
         const xi = Math.round(x + dx), yi = Math.round(y + dy), zi = Math.round(z + dz);
         if (hash3(xi, yi, zi) < 0.22 || g.get(xi, yi, zi)) continue;
@@ -387,6 +489,31 @@ function groundColor(winter, x, z, ix, iz, t, s, bed, voxel, cover = 0) {
   let c = vary(mixc(0x6a9a3e, 0x93a94e, noise2(x * 0.35, z * 0.35, 9)), 0.1, r);
   if (forest > 0.5) c = floor;
   return c;
+}
+
+// ---------- Nahe Bäume fein (12,5 cm): eigenes kleines Gitter je Baum, nur für die Darstellung ----------
+export function buildFineTree(t, season) {
+  const V = 0.125, winter = season === 'winter';
+  const spread = t.kind === 'branch' ? t.Hv * 0.55 : t.Rv * 1.45;
+  const W = Math.ceil(spread + t.Hv * 0.1 + 14), ny = t.Hv + 24;
+  const g = new VoxelGrid({ nx: 2 * W + 1, ny, nz: 2 * W + 1, size: V, ox: t.x - (W + 0.5) * V, oy: t.baseY - 2 * V, oz: t.z - (W + 0.5) * V });
+  const R = rng(t.seed);
+  if (t.preDraw) for (let k = 0; k < t.preDraw; k++) R();                 // gleiche Zufallsfolge wie im groben Gitter (Höhe schon gezogen)
+  if (t.kind === 'branch') branchTree(g, W, 2, W, t.Hv, R, t.sp, season, false, t.V);
+  else {
+    if (t.young) R();                                                      // Höhe junger Nadelbäume wurde schon gezogen
+    (t.kind === 'fir' ? silverFir : spruce)(g, W, 2, W, t.Hv, t.Rv, R, winter, t.V);
+  }
+  if (winter) snowPass(g, {
+    prob: { [K.LEAF]: 0.5, [K.WOOD]: 0.9, [K.TWIG]: 0.03 },
+    mask: (x, y, z) => {
+      if (g.get(x, y, z) !== K.WOOD) return true;
+      let n = 0;
+      if (g.get(x + 1, y, z)) n++; if (g.get(x - 1, y, z)) n++; if (g.get(x, y, z + 1)) n++; if (g.get(x, y, z - 1)) n++;
+      return n >= 2;
+    },
+  });
+  return g;
 }
 
 // ---------- Detailwelt (0,25 m) ----------
@@ -597,17 +724,36 @@ export function buildWorld(season, sites) {
   }
 
   // --- Nahe Bäume (einzeln) ---
-  const near = [];
+  // Im 25-cm-Gitter für Kollision, Schnee, Sichtprüfung; dargestellt werden sie fein (12,5 cm, buildFineTree).
+  // nearIdx merkt sich ihre Voxel, damit main.js sie beim Meshen des groben Gitters weglässt.
+  const near = [], fineTrees = [], nearIdx = [];
+  const rec = { size: tg.size, sy: tg.sy, get: (x, y, z) => tg.get(x, y, z),
+    set: (x, y, z, k, c) => { if (tg.inb(x, y, z)) { tg.set(x, y, z, k, c); nearIdx.push(tg.idx(x, y, z)); } } };
+  // Abwechslung je Baum: Schiefstand, einseitige Krone (meist zur Lichtung), Zwiesel, dürre Spitze, Dichte, Helligkeit
+  const treeVar = (x, z, young, seed) => {
+    const r = rng(seed * 7 + 13), a = r() * Math.PI * 2, tilt = r() < 0.3 ? 0.03 + r() * 0.06 : r() * 0.02;
+    const toOpen = Math.atan2(2.5 - z, -2 - x);
+    return { lean: [Math.cos(a) * tilt, Math.sin(a) * tilt], asym: { a: 0.08 + r() * 0.3, dir: r() < 0.65 ? toOpen + (r() - 0.5) * 0.8 : r() * Math.PI * 2 },
+      fork: !young && r() < 0.08, forkDir: r() * Math.PI * 2, dead: !young && r() < 0.07 ? 0.08 + r() * 0.14 : 0,
+      dense: 0.86 + r() * 0.26, bright: 0.84 + r() * 0.3, flatTop: !young && r() < 0.35 };
+  };
   for (const s of sites) {
     if (s.d >= NEAR_TREE_R || !inInner(s.x, s.z, 4)) continue;
     near.push(s);
     const ix = IX(s.x), iz = IZ(s.z), y = ground(s.x, s.z);
-    const TR = rng(Math.floor(s.x * 1000 + s.z * 7));
+    const seed = Math.floor(s.x * 1000 + s.z * 7), TR = rng(seed), V = treeVar(s.x, s.z, s.young, seed);
     const conifer = s.sp === 'fir' ? silverFir : spruce;
+    const spec = { x: g.wx(ix) + S / 2, z: g.wz(iz) + S / 2, baseY: g.wy(y), seed, V, sp: s.sp };
     if (s.sp === 'beech' || s.sp === 'birch') {
-      branchTree(tg, ix, y, iz, Math.floor((s.young ? 5 + s.s * 4 : 11 + s.s * 8) / S), TR, s.sp, season);
-    } else if (s.young) { const H = 8 + Math.floor(TR() * 14); conifer(tg, ix, y, iz, H, H * 0.33 + 1, TR, winter); }
-    else { const H = Math.floor((10 + s.s * 9) / S); conifer(tg, ix, y, iz, H, Math.min(13, H * 0.2 + 1), TR, winter); }
+      const Hv = Math.floor((s.young ? 5 + s.s * 4 : 11 + s.s * 8) / S);
+      branchTree(rec, ix, y, iz, Hv, TR, s.sp, season, false, V);
+      fineTrees.push({ ...spec, kind: 'branch', Hv: Hv * 2 });
+    } else {
+      // gleiche Zufallsfolge wie bisher: Höhe junger Bäume wird zuerst gezogen
+      const H = s.young ? 8 + Math.floor(TR() * 14) : Math.floor((10 + s.s * 9) / S), Rv = s.young ? H * 0.33 + 1 : Math.min(13, H * 0.2 + 1);
+      conifer(rec, ix, y, iz, H, Rv, TR, winter, V);
+      fineTrees.push({ ...spec, kind: s.sp === 'fir' ? 'fir' : 'spruce', Hv: H * 2, Rv: Rv * 2, young: s.young });
+    }
     bases.push([s.x, s.z, g.wy(y), s.young ? 2 : 5]);
   }
   // Birken & Buchen am Lichtungsrand (Fotos)
@@ -618,8 +764,9 @@ export function buildWorld(season, sites) {
     if (!inInner(x, z, 3)) continue;
     const tr = trackAt(x, z);
     if ((tr && tr.edge < 2.5) || Math.hypot(x - SHED.c[0], z - SHED.c[1]) < 5 || Math.hypot(x - KLO.c[0], z - KLO.c[1]) < 4) continue;
-    const TR = rng(950 + i);
-    branchTree(tg, IX(x), ground(x, z), IZ(z), Math.floor((8 + TR() * 6) / S), TR, BT() < 0.6 ? 'birch' : 'beech', season);
+    const TR = rng(950 + i), Hv = Math.floor((8 + TR() * 6) / S), sp = BT() < 0.6 ? 'birch' : 'beech', V = treeVar(x, z, false, 950 + i);
+    branchTree(rec, IX(x), ground(x, z), IZ(z), Hv, TR, sp, season, false, V);
+    fineTrees.push({ kind: 'branch', sp, x: g.wx(IX(x)) + S / 2, z: g.wz(IZ(z)) + S / 2, baseY: g.wy(ground(x, z)), seed: 950 + i, V, Hv: Hv * 2, preDraw: 1 });
     bases.push([x, z, g.wy(ground(x, z)), 6]);
     placed++;
   }
@@ -824,7 +971,7 @@ export function buildWorld(season, sites) {
   }
 
   return {
-    grid: g, trees: tg, bases, near, water: new Float32Array(water), bedMask, veg, cover, plants: new Float32Array(plants),
+    grid: g, trees: tg, bases, near, fineTrees, nearIdx, water: new Float32Array(water), bedMask, veg, cover, plants: new Float32Array(plants),
     firePit: [FIRE[0], g.wy(T(IX(FIRE[0]), IZ(FIRE[1])) + 1) + 0.05, FIRE[1]],
     groundAt: (x, z) => g.wy(T(IX(x), IZ(z)) + 1),
   };

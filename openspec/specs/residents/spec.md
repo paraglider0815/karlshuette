@@ -68,11 +68,11 @@ Wild SHALL vor Bewohnern früher fliehen als vor der Kamera (Reh ab etwa 25 m, R
 - **THEN** flieht das Reh in den Wald
 
 ### Requirement: Zeittempo
-Ein Szenentag SHALL bei „langsam“ 960 s, bei „normal“ 360 s und bei „schnell“ 100 s dauern.
+Ein Szenentag SHALL bei „langsam“ 1920 s, bei „normal“ 720 s und bei „schnell“ 200 s dauern.
 
 #### Scenario: Standardtempo
 - **WHEN** die Szene startet
-- **THEN** vergeht eine Szenenstunde in 15 s
+- **THEN** vergeht eine Szenenstunde in 30 s
 
 ### Requirement: Bewohner öffnen Türen
 Bewohner SHALL die Hüttentür und die Klotür öffnen, wenn sie hinaus- oder hineingehen, und die Tür SHALL danach wieder zufallen. Im Zu-Fuß-Modus SHALL keine Tür von selbst aufgehen.

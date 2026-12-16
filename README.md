@@ -66,7 +66,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Der Bussard stößt auf Mäuse herab.
   - Erfolg ist selten. Große Beute wird nur außer Sicht im Wald geschlagen, eine gefangene Maus wird davongetragen.
   - Kommt man zu nah, flüchten alle. Im Schnee bleiben Spuren.
-- **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Rippenfarn, Brombeere, Weidenröschen, Gräser, Blumen, Lupinen, Totholz. Das Unterholz ist feiner gerastert (12,5 cm) als der Boden: eigene Pflanzenmodelle, je Art mehrere Varianten, tausendfach per Instancing verteilt. Adlerfarn wächst in Herden an Wald- und Lichtungsrändern und an der Böschung: im Sommer grün und bis 1 m hoch, im Winter hellbraun und dürr, teils umgeknickt, aus dünnem Schnee ragend.
+- **Vegetation nach Fotos**: Mischwald aus Fichte, Weißtanne, Buche und Birke, Moos und Bartflechten an den Stämmen, junge Buchen mit rostbraunem Winterlaub, Heidelbeere, Rippenfarn, Brombeere, Weidenröschen, Gräser, Blumen, Lupinen, Totholz. Die Bäume um die Hütte sind fein gerastert (12,5 cm), jeder ein wenig anders: runde Stämme mit Borke und Wurzelanläufen, hängende Fichtenzweige, Zapfen, schiefe oder einseitige Kronen, Zwiesel, dürre Spitzen; der übrige Wald bleibt gröber. Das Unterholz ist ebenfalls feiner gerastert (12,5 cm) als der Boden: eigene Pflanzenmodelle, je Art mehrere Varianten, tausendfach per Instancing verteilt. Adlerfarn wächst in Herden an Wald- und Lichtungsrändern und an der Böschung: im Sommer grün und bis 1 m hoch, im Winter hellbraun und dürr, teils umgeknickt, aus dünnem Schnee ragend.
 - **Klangkulisse** (Web Audio): Wind, Sturmheulen, Rauschen in den Bäumen, Bach, Regen, Donner, Lagerfeuer, Vögel je nach Jahreszeit und Tageszeit, Waldkauz, Wild, Schritte, Grillen. Der Ton passt sich Zoom und Blickrichtung an.
 - **Vögel mit Revieren** (`src/songbirds.js`): Im ganzen Wald (rund 13 ha) leben Vögel in fester Dichte je Hektar, Singvögel bevorzugt an Waldrändern.
   - Sommer: Buchfink, Amsel, Rotkehlchen, Kohlmeise und Buntspecht.
@@ -104,7 +104,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 - **Kamera**:
   - Zu Fuß durch die Welt, Steuerung wie in Minecraft.
   - Anflug aus 90 m beim Laden.
-  - Kamerafahrt als Regie: Ist ein Bewohner oder ein Tier zu sehen, fährt die Kamera dorthin, umkreist es langsam und folgt ihm. Sonst fährt sie die 16 Stationen an: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Sie schwenkt langsam (höchstens etwa 15 °/s) und wählt einen Blickwinkel mit freier Sicht. Konsole: `__director.log`.
+  - Kamerafahrt als Regie: Ist ein Bewohner oder ein Tier zu sehen, fährt die Kamera dorthin, umkreist es langsam und folgt ihm. Sonst fährt sie die 16 Stationen an: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Sie schwenkt und fährt langsam (höchstens etwa 6 °/s und 1,2 m/s) und wählt einen Blickwinkel mit freier Sicht. Konsole: `__director.log`.
 - **Foto-Diskette** (nur auf einem eigenen Server, und nur wenn dort ein Fotos-ZIP liegt): Download der Fotos vom Hüttenaufenthalt Ende 2026, passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo, lokal und auf GitHub Pages gibt es keine Diskette.
 - Die **Versionsnummer** (Datei `VERSION`, dazu das Build-Datum) steht klein unter dem Titel.
 
@@ -122,7 +122,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 
 **Zu Fuß** (Steuerung wie Minecraft): Nach einem Anflug über die Lichtung steht man vor der Hütte. Klick ins Bild fängt die Maus, `W A S D` laufen, Maus umsehen, `Leertaste` springen, `Shift` schleichen, `Strg` oder zweimal `W` sprinten, `Esc` gibt die Maus frei, `L` schaltet die Stirnlampe (nachts automatisch an). Im Schnee bleiben Fußspuren. Auf Tablet und Smartphone: links ein Joystick zum Laufen (ganz nach vorn = sprinten), rechts wischen zum Umsehen, Knöpfe zum Springen und Schleichen, 🔦 für die Stirnlampe, ✕ zum Beenden.
 
-Im Panel unten links: Eingeklappt zeigt es nur den **Sonnenbogen**, also die Sonnenhöhe über den Tag mit Horizont, die Sonne zur aktuellen Zeit sowie Auf- und Untergangszeit. Maus darüber oder Tippen auf den Bogen klappt es auf. Aufgeklappt gibt es: Uhrzeit mit Tageszeit, Zeitregler, Tempo (ein Tag dauert 960, 360 oder 100 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
+Im Panel unten links: Eingeklappt zeigt es nur den **Sonnenbogen**, also die Sonnenhöhe über den Tag mit Horizont, die Sonne zur aktuellen Zeit sowie Auf- und Untergangszeit. Maus darüber oder Tippen auf den Bogen klappt es auf. Aufgeklappt gibt es: Uhrzeit mit Tageszeit, Zeitregler, Tempo (ein Tag dauert 1920, 720 oder 200 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
 `t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`.

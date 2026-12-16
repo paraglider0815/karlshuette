@@ -13,7 +13,7 @@ Die Kamera SHALL per Ziehen drehen, Rechtsklick/Shift verschieben, Scrollen/Pinc
 - **THEN** startet ein Anflug, Mausbewegung bricht ihn ab
 
 ### Requirement: Kamerafahrt
-Nach 10 s ohne Eingabe SHALL eine Kamerafahrt starten. Ist gerade eine Person (Bewohner) oder ein Tier auf der Lichtung zu sehen, SHALL sie dorthin fahren, das Motiv langsam umkreisen und ihm folgen. Sonst SHALL sie die Highlights anfahren: Türseite, Schopf, Holzpolter, Wegkreuzung, Dach, Böschung, Feuerstelle, Klo, Innenansichten, Überblick. Die Kamera SHALL dabei langsam schwenken (höchstens etwa 15 °/s), und der Blickwinkel SHALL frei von Hütte und Bäumen sein.
+Nach 10 s ohne Eingabe SHALL eine Kamerafahrt starten. Ist gerade eine Person (Bewohner) oder ein Tier auf der Lichtung zu sehen, SHALL sie dorthin fahren, das Motiv langsam umkreisen und ihm folgen. Sonst SHALL sie die Highlights anfahren: Türseite, Schopf, Holzpolter, Wegkreuzung, Dach, Böschung, Feuerstelle, Klo, Innenansichten, Überblick. Die Kamera SHALL dabei langsam schwenken (höchstens etwa 7 °/s) und langsam zwischen den Orten fahren (höchstens etwa 1,2 m/s), und der Blickwinkel SHALL frei von Hütte und Bäumen sein.
 
 #### Scenario: Leerlauf
 - **WHEN** 10 s keine Eingabe erfolgt

@@ -33,6 +33,14 @@ Instanz-Bäume SHALL je nach Kameraabstand (mit Bildwinkel-Korrektur und Hystere
 - **WHEN** die Kamera sich Bäumen nähert
 - **THEN** werden diese feiner dargestellt
 
+#### Scenario: Gestalt aus der Nähe
+- **WHEN** man einen Baum bei der Hütte aus wenigen Metern ansieht
+- **THEN** ist er fein aufgelöst (12,5 cm) und zeigt arttypische Einzelheiten (Rinde, Astform, Zapfen bzw. Feinzweige, Wurzelanläufe)
+
+#### Scenario: Abwechslung
+- **WHEN** man die Bäume um die Hütte vergleicht
+- **THEN** unterscheiden sie sich in Wuchs (Schiefstand, Kronenform, Zwiesel, Spitze) und Färbung
+
 ### Requirement: Adlerfarn nach Jahreszeit
 Die Vegetation SHALL Adlerfarn in Beständen an Waldrändern, an der Böschung und am Rand der Lichtungen zeigen. Im Sommer SHALL er grün und etwa 75–100 cm hoch sein, im Winter hellbraun, dürr und niedriger, aber teilweise über den Schnee ragen.
 

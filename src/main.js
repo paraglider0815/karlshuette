@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { meshGrid, smoothstep, clamp, lerp, K, VoxelGrid } from 'voxel';
 import { buildHut } from 'hut';
-import { buildWorld, buildFar, buildMid, inMid, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS, TREE_VARIANTS } from 'world';
+import { buildWorld, buildFineTree, buildFar, buildMid, inMid, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS, TREE_VARIANTS } from 'world';
 import { plantVariant, PLANT_KINDS, PLANT_VARIANTS, PLANT_SHADOW } from 'undergrowth';
 import { buildShed, buildKlo } from 'outbuildings';
 import { Sky, celestial } from 'sky';
@@ -305,12 +305,14 @@ function updateCamera(dt, elapsed) {
   } else if (auto && !state.building) directorUpdate(dt);
   if (auto && state.intro < 0) {
     // Regie: weich und mit Höchstgeschwindigkeit (keine schnellen Schwenks)
-    const ks = 1 - Math.exp(-dt * 1.2);
-    orbit.theta += clamp((orbit.gTheta - orbit.theta) * ks, -0.22 * dt, 0.22 * dt);
-    orbit.phi += clamp((orbit.gPhi - orbit.phi) * ks, -0.12 * dt, 0.12 * dt);
-    orbit.r += clamp((orbit.gR - orbit.r) * ks, -2.5 * dt, 2.5 * dt);
+    const ks = 1 - Math.exp(-dt * 0.6);
+    orbit.theta += clamp((orbit.gTheta - orbit.theta) * ks, -0.1 * dt, 0.1 * dt);
+    orbit.phi += clamp((orbit.gPhi - orbit.phi) * ks, -0.06 * dt, 0.06 * dt);
+    orbit.r += clamp((orbit.gR - orbit.r) * ks, -1 * dt, 1 * dt);
     _a.copy(orbit.goalTarget).sub(orbit.target);
-    const d = _a.length(), step = Math.min(d * ks, 3.5 * dt);
+    // zwischen Orten langsam (1,2 m/s); ist die Kamera schon beim Motiv, darf sie ihm folgen (Bewohner gehen 1,25 m/s)
+    const d = _a.length(), follow = director.shot && director.shot.kind !== 'station' && d < 6;
+    const step = Math.min(d * (follow ? 1 - Math.exp(-dt * 1.5) : ks), (follow ? 2.5 : 1.2) * dt);
     if (d > 1e-4) orbit.target.addScaledVector(_a, step / d);
   } else {
     const k = 1 - Math.exp(-dt * 6);
@@ -335,7 +337,7 @@ function updateCamera(dt, elapsed) {
 
 // ---------- Zustand ----------
 const state = {
-  hours: 15.6, season: 'winter', paused: false, dayLen: 360, tour: true,
+  hours: 15.6, season: 'winter', paused: false, dayLen: 720, tour: true,
   glow: 0, glowOG: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
   inside: false, cut: 0, tourT: 0, walk: false,
 };
@@ -456,6 +458,14 @@ async function build(season) {
   await step('Voxel verbinden …');
   addGeo(group, meshGrid(world.grid, { occluders: [world.trees] }));
   treeGrid = world.trees;
+  // nahe Bäume: im groben Gitter (Kollision, Schnee, Sicht) bleiben sie, dargestellt werden sie fein (12,5 cm).
+  // Für das Meshen des groben Gitters (dann nur Gestrüpp) ihre Voxel samt aufliegendem Schnee kurz herausnehmen.
+  const tgk = world.trees.kind, hidden = [];
+  for (const i of world.nearIdx) {
+    if (tgk[i]) { hidden.push(i, tgk[i]); tgk[i] = 0; }
+    const up = i + world.trees.sxz;
+    if (tgk[up] === K.SNOW) { hidden.push(up, K.SNOW); tgk[up] = 0; }
+  }
   // nahe Bäume: jedem Eckpunkt den Fußpunkt des nächsten Baums mitgeben (für die Windbiegung)
   {
     const res = meshGrid(world.trees);
@@ -476,6 +486,17 @@ async function build(season) {
       addGeo(group, res, { mat: matTreeNear });
     }
   }
+  for (let k = 0; k < hidden.length; k += 2) tgk[hidden[k]] = hidden[k + 1];
+  await step('Bäume bei der Hütte fein schnitzen …');
+  let fineTris = 0;
+  for (const t of world.fineTrees) {
+    const res = meshGrid(buildFineTree(t, season));
+    if (!res.opaque) continue;
+    res.opaque.setAttribute('aBase', new THREE.BufferAttribute(new Float32Array(res.opaque.attributes.position.count).fill(t.baseY), 1));
+    fineTris += res.opaque.index.count / 3;
+    addGeo(group, res, { mat: matTreeNear });
+  }
+  state.fineTrees = { n: world.fineTrees.length, tris: fineTris };
   // Unterholz im 12,5-cm-Raster: je Art und Variante ein InstancedMesh (Standorte aus world.plants)
   {
     const P = world.plants, cnt = PLANT_KINDS.map(() => new Array(PLANT_VARIANTS).fill(0));

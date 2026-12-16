@@ -153,10 +153,29 @@ Bewohner machen Geräusche, keine Synthese mehr für Rufe mit Aufnahme (Umschalt
 - Change `geraeusche-kamera`:
   - Bewohnergeräusche: `_snd` in residents.js. Schritte alle 0,7 m; main.js wählt `stepsnow`/`stepcrust`/`step`. Dazu `logs`, `scoop`, `sizzle`, `splash` (Synthese in audio.js, Hörweiten in hearing.js).
   - Synthesen mit Aufnahme und der Umschalter `#rec`/`?ton=` sind entfernt; der Bach läuft nur noch als Aufnahme.
-  - Kamera-Regie (`director`, `subjects`, `lineFree`, `freeAngle`, `nextShot`, `directorUpdate` in main.js). Sichtprüfung gegen die Walker-Gitter, die nahen Bäume (alle Voxel) und Instanzstämme mit grober Krone. Grenzen: Drehung 0,22 rad/s, Neigung 0,12 rad/s, Abstand 2,5 m/s, Fahrt 3,5 m/s. Auf weiten Wegen fährt die Kamera höher und weiter weg. Anflug ohne Drehung.
+  - Kamera-Regie (`director`, `subjects`, `lineFree`, `freeAngle`, `nextShot`, `directorUpdate` in main.js). Sichtprüfung gegen die Walker-Gitter, die nahen Bäume (alle Voxel) und Instanzstämme mit grober Krone. Grenzen (seit Change `zeit-kamera-langsamer`): Drehung 0,1 rad/s, Neigung 0,06 rad/s, Abstand 1 m/s, Fahrt 1,2 m/s (beim Folgen eines Motivs bis 2,5 m/s). Auf weiten Wegen fährt die Kamera höher und weiter weg. Anflug ohne Drehung.
   - Geprüft:
     - höchste Schwenkgeschwindigkeit 15,6 °/s (alte Kurvenfahrt rechnerisch 140 °/s);
     - Regie wählt Bewohner, Reh und Stationen;
     - Geräusch-Ereignisse `stepsnow` (Aufnahme), `step`, `logs`, `scoop`, `chop`, `sizzle`, `door`/`doorclose`;
     - 60 fps, keine Fehler.
   - Nicht angehört: Klang der neuen Geräusche.
+
+## v1.9 (16.12.2026)
+
+Bäume um die Hütte fein (12,5 cm) und abwechslungsreich, Zeit halb so schnell (Tag 1920/720/200 s), Kamera deutlich langsamer, Bach halb so laut. Changes archiviert als `2026-12-16-zeit-kamera-langsamer` und `2026-12-16-baeume-detail`. Offen (nur Dokumente): `bewohner-alltag`, `mondphasen`, `fahrweg-ende`.
+
+### Einzelheiten
+- Change `zeit-kamera-langsamer`: Tag 1920/720/200 s, Kamera deutlich langsamer (siehe Grenzen oben).
+- Change `bewohner-alltag` (nur Dokument, noch nicht umgesetzt): Schlafen, Innenansicht zweistufig, Kochen, Lesen, Strecken, flachere Wege, Hocker am Feuer, Räumen, Hohlweg, Schopftür, Holzstapel, Unwetter, Schneehaufen am Eingang.
+- Change `baeume-detail` umgesetzt (noch nicht veröffentlicht):
+  - Die 66 nahen Bäume und 12 Randbirken/-buchen werden mit 12,5 cm dargestellt: je Baum ein eigenes Gitter (`buildFineTree` in world.js), eigenes Mesh mit konstantem `aBase`.
+  - Im 25-cm-Baumgitter bleiben sie für Kollision, Schnee und Sichtprüfung. main.js nimmt ihre Voxel (`world.nearIdx`, plus aufliegender Schnee) beim Meshen kurz heraus.
+  - Baumformen rechnen Maße unter 25 cm in Metern (`fineQ`). Fein dazu:
+    - runde, sich verjüngende Stämme, Schuppenborke (Fichte), Längsrisse (Tanne);
+    - Wurzelanläufe, Behang, hängende bzw. aufrechte Zapfen, ausgefranste Astspitzen;
+    - Birke mit Querstreifen und dunkler Stammbasis, Buche mit hellen Flecken, eine Verzweigungsstufe mehr.
+  - Abwechslung je Baum (`treeVar`): Schiefstand, einseitige Krone (meist zur Lichtung), Zwiesel, dürre Spitze, Astdichte, Helligkeit, flache Tannenspitze.
+  - Instanzbäume (übriger Wald) unverändert.
+  - Gemessen: Ladezeit 1,9 → 3,3 s (Desktop, Headless-Chrome), nahe Bäume 0,55 → 3,3 Mio. Dreiecke, 60 fps.
+- Changes nur als Dokument: `mondphasen` (Frage: Phase nach echtem Datum oder Szenentagen), `fahrweg-ende` (Fragen zu Ende und Fußweg).
