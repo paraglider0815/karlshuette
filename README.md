@@ -74,7 +74,19 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Ganzjährig: Waldkauz.
 
   Jeder Vogel sitzt auf einer Singwarte (Baumspitze, Specht am Stamm, Kauz in der Krone). Er singt in Strophenfolgen mit Pausen, mit Morgenchor, Abendgesang und Pausen bei Regen, und wechselt ab und zu fliegend den Baum. Modelle entstehen erst in Kameranähe.
-- **Kerze im Klohäuschen**: Ab und zu geht jemand zum Klo, nachts seltener. Im Winter führt die Fußspur hin und zurück.
+- **Hüttenbewohner** (`src/residents.js`): Zwei Bewohner erscheinen beim Zuschauen als durchsichtige, schwach leuchtende Figuren; Jacke, Hose, Schuhe, Gesicht und Mütze sind leicht farbig angedeutet. Im Zu-Fuß-Modus sind sie unsichtbar, ihr Tun läuft aber weiter (Fußspuren, Kerze).
+  - Sie holen Holz im Schopf und tragen es in die Hütte (im Winter zu den Heizzeiten).
+  - Rechtzeitig vor dem Lagerfeuer bringt einer Holz zur Feuerstelle und zündet kniend an. Andere kommen dazu, wärmen die Hände, legen nach und gehen hinein, wenn es herunterbrennt.
+  - Am Feuer halten einige einen Stock mit Wurst in die Flammen.
+  - Sie hacken am Hackklotz im Schopf Holz (man hört die Schläge) und tragen es hinein.
+  - Bei Sonne sitzen sie auf der Bank, die zur Sonne schaut (Westgiebel morgens, Ostgiebel abends).
+  - Sie gehen aufs Klo, holen morgens Wasser am Bächlein (im Winter Schnee im Topf zum Schmelzen) und wandern tagsüber bei trockenem Wetter zu zweit oder allein auf dem Erdweg in den Wald und kommen zurück.
+  - Wild flieht vor ihnen früher als vor der Kamera (Reh ab etwa 25 m), Großwild kommt nicht auf die Lichtung, solange jemand draußen ist.
+  - Die Wege laufen in echter Zeit (1,25 m/s). Bei normalem Tempo vergehen dabei mehrere Szenenstunden; der Feuermacher geht deshalb früh genug los.
+  - Sie öffnen die Hüttentür (geht nach innen auf) und die Klotür (nach außen) beim Hinaus- und Hineingehen, danach fallen sie hörbar zu. Im Zu-Fuß-Modus bleiben die Türen zu.
+  - Konsole: `__res.status()`, `__res.job('holz' | 'hacken' | 'feuer' | 'amfeuer' | 'grillen' | 'klo' | 'wasser' | 'schnee' | 'bank' | 'wandern')`.
+- **Licht in Erdgeschoss und Dachboden getrennt** (`lightPlan` in `src/main.js`): Je Tag neu gewürfelt gehen im Dunkeln das EG-Licht (abends bis zur Schlafenszeit, morgens nach dem Aufstehen) und das Dachbodenlicht (beim Schlafengehen und Aufstehen, abends ab und zu für eine Weile) unabhängig an und aus. Oben leuchten die kleinen Giebelfenster, durch die Deckenluke fällt Licht auf Treppe und Dielen bzw. nach oben in den Dachboden. Konsole: `__lights()`.
+- **Kerze im Klohäuschen**: Die Klogänge macht ein Bewohner, nachts seltener. Im Winter führt die Fußspur hin und zurück.
   - Ist es dunkel, brennt die Kerze in der Laterne, solange er drin ist, und geht danach wieder aus.
   - Der Schein ist warm, schwach und flackernd. Ein Lichtkegel nach oben erhellt die Innenwände, das Fenster zeigt nur einen schwachen Abglanz.
   - Konsole: `__klo` (`__klo.go()` schickt jemanden los).
@@ -109,7 +121,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 
 **Zu Fuß** (Steuerung wie Minecraft): Nach einem Anflug über die Lichtung steht man vor der Hütte. Klick ins Bild fängt die Maus, `W A S D` laufen, Maus umsehen, `Leertaste` springen, `Shift` schleichen, `Strg` oder zweimal `W` sprinten, `Esc` gibt die Maus frei, `L` schaltet die Stirnlampe (nachts automatisch an). Im Schnee bleiben Fußspuren. Auf Tablet und Smartphone: links ein Joystick zum Laufen (ganz nach vorn = sprinten), rechts wischen zum Umsehen, Knöpfe zum Springen und Schleichen, 🔦 für die Stirnlampe, ✕ zum Beenden.
 
-Im Panel unten links: Eingeklappt zeigt es nur den **Sonnenbogen**, also die Sonnenhöhe über den Tag mit Horizont, die Sonne zur aktuellen Zeit sowie Auf- und Untergangszeit. Maus darüber oder Tippen auf den Bogen klappt es auf. Aufgeklappt gibt es: Uhrzeit mit Tageszeit, Zeitregler, Tempo (ein Tag dauert 480, 180 oder 50 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
+Im Panel unten links: Eingeklappt zeigt es nur den **Sonnenbogen**, also die Sonnenhöhe über den Tag mit Horizont, die Sonne zur aktuellen Zeit sowie Auf- und Untergangszeit. Maus darüber oder Tippen auf den Bogen klappt es auf. Aufgeklappt gibt es: Uhrzeit mit Tageszeit, Zeitregler, Tempo (ein Tag dauert 960, 360 oder 100 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
 `t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`, `ton=synth|echt`.
@@ -158,6 +170,7 @@ flowchart LR
   BIRDS[src/songbirds.js<br/>Vogel-Reviere] --> MAIN
   HEAR[src/hearing.js<br/>Hörweite] --> MAIN
   FOREST[src/forest.js<br/>Wild im Wald] --> WILD
+  RES[src/residents.js<br/>Bewohner] --> MAIN
   SKY[src/sky.js<br/>Sonne, Mond, Sterne, Wolken] --> MAIN
   FX[src/fx.js<br/>Rauch, Feuer, Flocken, Regen] --> MAIN
   AUD[src/audio.js<br/>Klangkulisse] --> MAIN
@@ -187,6 +200,7 @@ flowchart LR
 | `src/walk.js` | Zu-Fuß-Modus: Anflug, Steuerung wie Minecraft, Kollision mit den Voxelgittern |
 | `src/songbirds.js` | Vogel-Population mit Revieren, Singwarten und Gesang nach Tageszeit |
 | `src/forest.js` | Wild im ganzen Wald: Streifgebiete, Tagesablauf, Flucht, Laute, Übergabe an die Lichtung |
+| `src/residents.js` | Hüttenbewohner als durchsichtige Figuren: Holz holen und hacken, Lagerfeuer und Grillen, Klo, Wasser/Schnee, Sonnenbank, Wandern |
 | `src/hearing.js` | Hörmodell für Tierlaute: Lautstärke, Tiefpass und Hörweite nach Entfernung |
 | `src/audio.js` | Klangkulisse mit Web Audio: prozedural, dazu echte Aufnahmen (Rufe, Bachschleife, Einzelschritte) |
 | `src/clips.js`, `sounds/` | Tonausschnitte und Quellenangaben, erzeugt mit `tools/make_sounds.py` aus `sounds/sources.json` |

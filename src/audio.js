@@ -282,6 +282,22 @@ export class Soundscape {
       this._noise(d, t, 0.05, 0.9, 'highpass', rand(1800, 2600), 0.9);
       for (let i = 0; i < 3; i++) this._noise(d, t + 0.015 + i * rand(0.012, 0.03), 0.025, 0.6, 'bandpass', rand(2200, 3800), 2.5);
       this._noise(d, t + 0.04, 0.12, 0.5, 'lowpass', 300, 0.7, this.brown);
+    } else if (kind === 'door') {               // Holztür knarrt beim Aufgehen
+      const dur = rand(0.35, 0.6), o = ctx.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(rand(150, 190), t); o.frequency.linearRampToValueAtTime(rand(230, 300), t + dur);
+      const lfo = ctx.createOscillator(), lg = this._gain(25); lfo.frequency.value = rand(28, 40); lfo.connect(lg).connect(o.frequency);
+      const bp = this._filt('bandpass', 900, 3), g = this._gain(0);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12, t + 0.06); g.gain.setTargetAtTime(0, t + dur * 0.7, 0.06);
+      o.connect(bp).connect(g).connect(d); o.start(t); o.stop(t + dur + 0.3); lfo.start(t); lfo.stop(t + dur + 0.3);
+    } else if (kind === 'doorclose') {          // Tür fällt ins Schloss: dumpfer Schlag, Klinke
+      this._noise(d, t, 0.16, 0.8, 'lowpass', 220, 0.8, this.brown);
+      this._tone(d, t, 120, 70, 0.14, 0.4, 'sine');
+      this._noise(d, t + 0.02, 0.03, 0.25, 'bandpass', 3200, 3);
+    } else if (kind === 'chop') {               // Axt spaltet ein Scheit: harter Schlag, kurzes Holzknacken
+      this._noise(d, t, 0.04, 0.9, 'bandpass', rand(1400, 2200), 1.5);
+      this._noise(d, t, 0.14, 0.8, 'lowpass', 260, 0.8, this.brown);
+      this._tone(d, t, rand(190, 230), 90, 0.12, 0.5, 'sine');
+      if (Math.random() < 0.6) this._noise(d, t + rand(0.05, 0.12), 0.05, 0.4, 'highpass', 2500, 0.8);   // Scheit fällt auseinander
     } else if (kind === 'step') {               // Schritt auf Boden/Gras
       this._noise(d, t, 0.09, 0.6, 'lowpass', rand(350, 600), 0.8, this.brown);
       this._noise(d, t, 0.05, 0.2, 'highpass', 3000, 0.7);

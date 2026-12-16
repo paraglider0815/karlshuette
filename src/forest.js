@@ -123,9 +123,10 @@ export class ForestWild {
       if (A.s === 'stage') continue;                           // gerade auf der Lichtung (wildlife.js)
       if (A.s === 'away') { this._away(A, dt, sunAlt); continue; }
       const act = this._act(A.kind, sunAlt);
-      const dCam = Math.hypot(camPos.x - A.x, camPos.z - A.z), camUp = camPos.y - this.groundAt(A.x, A.z);
-      // Kamera zu nah: Flucht, Reh und Rotwild schrecken
-      if (dCam < A.S.shy && camUp < 8 && A.s !== 'flee') this._flee(A, camPos);
+      const dCam = Math.hypot(camPos.x - A.x, camPos.z - A.z);
+      // Kamera oder ein Bewohner zu nah: Flucht
+      const src = this.wild._src(A.x, A.z, camPos), dSrc = Math.hypot(src.x - A.x, src.z - A.z), up = src.y - this.groundAt(A.x, A.z);
+      if (dSrc < A.S.shy && up < 8 && A.s !== 'flee') this._flee(A, src);
       this._think(A, dt, act, sunAlt);
       this._move(A, dt, elapsed, camPos, dCam);
     }

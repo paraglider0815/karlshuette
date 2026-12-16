@@ -163,9 +163,10 @@ export class Walker {
     return false;
   }
   /** höchste begehbare Oberfläche unter dem Fußabdruck zwischen yHigh und yLow (Voxel und Schnee) */
-  floorAt(x, z, yHigh, yLow) {
+  floorAt(x, z, yHigh, yLow, half = HALF) {
     let best = -Infinity;
-    for (const [dx, dz] of [[0, 0], [-HALF + 0.05, -HALF + 0.05], [HALF - 0.05, -HALF + 0.05], [-HALF + 0.05, HALF - 0.05], [HALF - 0.05, HALF - 0.05]]) {
+    const q = half - 0.05;
+    for (const [dx, dz] of q > 0 ? [[0, 0], [-q, -q], [q, -q], [-q, q], [q, q]] : [[0, 0]]) {
       const px = x + dx, pz = z + dz;
       for (const { grid: g, solid } of this.grids) {
         const ix = Math.floor((px - g.ox) / g.size), iz = Math.floor((pz - g.oz) / g.size);

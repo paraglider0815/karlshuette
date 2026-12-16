@@ -1,4 +1,4 @@
-# Karlshütte – Voxel-Szene · Stand 2026-12-12
+# Karlshütte – Voxel-Szene · Stand 2026-12-16
 
 Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mit Tag-Nacht-Zyklus.
 
@@ -127,3 +127,21 @@ Vögel und Wild im ganzen Wald, Tierlaute nach Entfernung, Kerze im Klo, Sonnenb
 - Offen:
   - Wanderer (sollen später dieselbe Schicht nutzen).
   - Specht am Stamm im Bild noch nicht geprüft; die Fernbäume sind grob.
+
+## v1.7 (16.12.2026)
+
+Hüttenbewohner als durchsichtige Figuren (Holz holen und hacken, Lagerfeuer und Grillen, Klo, Schnee/Wasser, Sonnenbank, Wandern), Wild meidet sie, Türen öffnen sich, Licht in EG und Dachboden getrennt, Zeit halb so schnell. Changes archiviert als `2026-12-16-huettenbewohner` und `2026-12-16-tueren-licht` (neue Fähigkeit `residents`).
+
+- Change `huettenbewohner` (`src/residents.js`): drei Bewohner als durchsichtige Figuren (Tiefen-Vorpass, nur im Beobachtermodus sichtbar). Tätigkeiten: Holz holen, Lagerfeuer anzünden und daran stehen, Klo (steuert jetzt die Kerze, `updateKlo` liest `residents.inKlo`), Wasser holen, Wandern auf dem Erdweg (Ausblenden 38–50 m von der Hütte). Fußspuren nur noch durch Bewohner (`snowpack.autoWalks = false`).
+  - Wege in Echtzeit, Plan in Szenenstunden. Der Feuermacher bricht so früh auf, wie der Weg (ca. 40 m + Knien) bei aktuellem Tempo braucht (bei normal ca. 6 h vorher), und vorher bleibt einer daheim. Holz und Klo zusätzlich mit Mindestpausen in Echtzeit.
+  - Geprüft im Browser: Holz tragen, Wasser, Klo nachts mit Kerze, Feuer Winter (Knien 15:48, Feuer 16:18, zweiter kommt dazu, beide gehen beim Herunterbrennen hinein) und Sommer, Wandern zu zweit hin und zurück, Zu-Fuß-Modus blendet aus, 29 Fußabdrücke auf 10 m; 59–60 fps, keine Fehler.
+  - Erweitert: Grillen (Stock mit Wurst), Schnee im Topf (Winter, nimmt Schnee weg), Sonnenbank (Bank nach Sonnenrichtung, Sitzhöhe bis 0,8 m über Gelände), Holz hacken am Hackklotz (Geräusch `chop` in audio.js/hearing.js). Wild flieht vor Bewohnern (`wildlife.people`, `_src(x, z, cam, kind)`, `PEOPLE_SHY`), Großwild-Besuche gesperrt, solange jemand draußen ist. Zeit halb so schnell: Tag 960/360/100 s.
+  - Bodenhöhe der Figuren: nur unter der Mitte und höchstens 0,8 m (sitzen) bzw. 0,45 m (gehen) über dem Gelände. Vorher kletterten sie Bild für Bild über Tisch, Bank und Wand aufs Dach.
+  - Schopf: nur der rechte Türflügel ist offen; die Wege führen dort hinein.
+  - Geprüft: Hacken (Axt trifft den Klotz), Bank am Westgiebel (Sitzhöhe), Schneetopf, drei Bewohner am Feuer auf getrennten Plätzen mit Grillstöcken, Reh flieht vor einem Bewohner aus 22 m, Wintertag 8–14 Uhr im Normaltempo ohne Eingriff (Klo, Holz, Bank, Feuer, Hacken), 58–59 fps, keine Fehler.
+  - Bekannt: Bei normalem Tempo kommen Wanderer im Winter oft erst in der Dämmerung zurück. Hackgeräusch nicht angehört (Ton im Test nicht freigeschaltet).
+- Change `tueren-licht`:
+  - Türen als drehbare Teile (`doorPart`, `updateDoors`, `__doors` in main.js; `door` aus `buildHut`/`buildKlo`). Die Voxel werden nur zum Meshen aus dem Gitter gelöst; Kollision und Schnee sehen weiter eine geschlossene Tür. Bewohner öffnen beim Heraustreten (0,7 s warten) und beim Hineingehen; Geräusche `door`/`doorclose`.
+  - Licht EG/OG getrennt: `lightPlan` (je Tag Schlafenszeit, Aufstehen, 0–2 Besuche oben; neu gewürfelt ab Mittag oder beim Zeitsprung), `state.glowOG`, `matGlassOG` für die Dachgitter-Fenster, Dachbodenlampe, Lichtkegel aus den oberen Giebelfenstern, `hatchDown`/`hatchUp` durch die Deckenluke.
+  - Zwei Bewohner statt drei, Farben je Körperteil zu 60 % mit hellem Geisterton gemischt.
+  - Geprüft: Hüttentür auf (innen) und wieder zu, Klotür auf (außen), Giebel nur-OG/nur-EG, Lichtfleck unter der Luke in der Innenansicht (Sommernacht, EG aus), farbige Figuren bei Tag; 58 fps, keine Fehler.

@@ -623,7 +623,7 @@ export class SnowPack {
       this.meltRate = nm ? melted / nm / D : 0;
       // Fußspuren: tagsüber/abends gehen ab und zu Leute zur Feuerstelle, zum Klo, zum Schopf oder zum Bach
       this.nextWalkH -= D;
-      if (!this.walker && this.nextWalkH <= 0 && winter && hours > 7 && hours < 23 && this.paths?.length) {
+      if (!this.walker && this.autoWalks !== false && this.nextWalkH <= 0 && winter && hours > 7 && hours < 23 && this.paths?.length) {
         const ps = this.paths.filter((q) => q !== this.skipPath), p = ps[Math.floor(Math.random() * ps.length)];   // Klogänge steuert main.js
         this.walker = { pts: Math.random() < 0.5 ? p : [...p].reverse(), seg: 0, s: 0, step: 0 };
         this.nextWalkH = 1 + Math.random() * 2.5;

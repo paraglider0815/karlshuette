@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { meshGrid, smoothstep, clamp, lerp, K } from 'voxel';
+import { meshGrid, smoothstep, clamp, lerp, K, VoxelGrid } from 'voxel';
 import { buildHut } from 'hut';
 import { buildWorld, buildFar, buildMid, inMid, buildHorizon, treeSites, treeVariant, NEAR_TREE_R, inInner, terrainH, SHED, KLO, FOOTPATHS, TREE_VARIANTS } from 'world';
 import { plantVariant, PLANT_KINDS, PLANT_VARIANTS, PLANT_SHADOW } from 'undergrowth';
@@ -18,6 +18,7 @@ import { Songbirds } from 'songbirds';
 import { hearing } from 'hearing';
 import { ForestWild } from 'forest';
 import { Walker } from 'walk';
+import { Residents } from 'residents';
 
 // ---------- Renderer / Szene ----------
 const canvas = document.getElementById('c');
@@ -30,6 +31,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
+window.__scene = scene;   // Debug
 scene.fog = new THREE.FogExp2(0xbcd6f0, 0.0028);
 const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 2400);
 
@@ -58,6 +60,7 @@ const icicles = new Icicles(scene);
 const wildlife = new Wildlife(scene, matOpaque);
 const birds = new Songbirds(scene, matOpaque);
 const forest = new ForestWild(scene, matOpaque, wildlife);
+const residents = new Residents(scene);
 const walker = new Walker(camera, canvas);
 const glassEmit = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace(
@@ -68,6 +71,7 @@ const matGlass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0
 matGlass.onBeforeCompile = glassEmit;
 // Klohäuschen: Kerze in der Laterne, eigener (schwacher, flackernder) Schein für Laterne und Fenster
 // Laternenglas (warm, r ≫ b) leuchtet, das bläuliche Fenster bekommt nur einen schwachen Abglanz
+const matGlassOG = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffa24c, emissiveIntensity: 0 });   // obere Giebelfenster (Dachboden)
 const matCandle = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xff8a30, emissiveIntensity: 0 });
 matCandle.onBeforeCompile = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace(
@@ -172,23 +176,11 @@ window.__tour = { TOUR, pose: (s) => tourPose(s), get total() { return tourTotal
 
 const _v = new THREE.Vector3();
 
-// ---------- Klogänge: Kerze brennt nur, solange im Dunkeln jemand auf dem Klo ist ----------
-const klo = { s: 'idle', next: 0.3, rest: 0, t: 0, lit: 0, light: null, path: null, walkT: 27, visits: 0,
-  go() { this.next = 0; this.rest = 0; } };
-function updateKlo(dt, dh, h, sunAlt, winter, elapsed) {
-  const rnd = (a, b) => a + Math.random() * (b - a);
-  const walk = (pts) => { if (winter && snowpack.mesh && !snowpack.walker && dh > 0) snowpack.walker = { pts, seg: 0, s: 0, step: 0 }; };
-  if (klo.s === 'idle') {
-    klo.next -= dh; klo.rest -= dt;
-    if (klo.next <= 0 && klo.rest <= 0 && !state.building) {
-      klo.s = 'go'; klo.t = klo.walkT; klo.visits++; walk(klo.path);
-      klo.next = h > 6 && h < 23.5 ? rnd(1, 3) : rnd(3, 6);         // nachts seltener
-    }
-  } else if (klo.s === 'go') { klo.t -= dt; if (klo.t <= 0) { klo.s = 'in'; klo.t = rnd(25, 45); } }
-  else if (klo.s === 'in') { klo.t -= dt; if (klo.t <= 0) { klo.s = 'back'; klo.t = klo.walkT; walk([...klo.path].reverse()); } }
-  else if (klo.s === 'back') { klo.t -= dt; if (klo.t <= 0) { klo.s = 'idle'; klo.rest = 40; } }
+// ---------- Klo-Kerze: brennt nur, solange im Dunkeln ein Bewohner auf dem Klo ist (Klogänge: residents.js) ----------
+const klo = { lit: 0, light: null, go: () => residents.job('klo'), get visits() { return residents.kloVisits; } };
+function updateKlo(dt, sunAlt, elapsed) {
   // anzünden (kurz), auslöschen (schnell); Kerzenflackern unruhiger als das Feuer
-  const want = klo.s === 'in' && sunAlt < 1 ? 1 : 0;
+  const want = residents.inKlo && sunAlt < 1 ? 1 : 0;
   klo.lit += (want - klo.lit) * Math.min(1, dt * (want ? 1.2 : 5));
   const fl = 0.82 + 0.1 * Math.sin(elapsed * 11.3) + 0.06 * Math.sin(elapsed * 27.1 + 1.3) + 0.04 * Math.sin(elapsed * 4.7);
   matCandle.emissiveIntensity = klo.lit * 0.6 * fl;
@@ -241,8 +233,8 @@ function updateCamera(dt, elapsed) {
 
 // ---------- Zustand ----------
 const state = {
-  hours: 15.6, season: 'winter', paused: false, dayLen: 180, tour: true,
-  glow: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
+  hours: 15.6, season: 'winter', paused: false, dayLen: 360, tour: true,
+  glow: 0, glowOG: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
   inside: false, cut: 0, tourT: 0, walk: false,
 };
 const sound = new Soundscape();
@@ -277,6 +269,39 @@ function addGeo(group, res, { cast = true, receive = true, mat = matOpaque, glas
   if (res.water) { const m = new THREE.Mesh(res.water, matWater); m.receiveShadow = true; group.add(m); }
 }
 
+// ---------- Türen: als eigenes Teil drehbar (Bewohner öffnen sie) ----------
+// Die Voxel des Türblatts werden zum Meshen aus dem Gitter gelöst und danach zurückgelegt: Kollision und Schnee
+// rechnen weiter mit geschlossener Tür.
+const doors = { list: [], open(name, secs = 2.6) { const d = this.list.find((q) => q.name === name); if (d) d.hold = Math.max(d.hold, secs); } };
+function doorPart(grid, { box: [x0, x1, y0, y1, z0, z1], hinge, open }, name, group) {
+  const d = new VoxelGrid({ nx: x1 - x0 + 1, ny: y1 - y0 + 1, nz: z1 - z0 + 1, size: grid.size, sy: grid.sy,
+    ox: grid.ox + x0 * grid.size, oy: grid.oy + y0 * grid.sy, oz: grid.oz + z0 * grid.size });
+  const saved = [];
+  for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+    const i = grid.idx(x, y, z);
+    if (!grid.kind[i]) continue;
+    d.set(x - x0, y - y0, z - z0, grid.kind[i], grid.col[i]);
+    saved.push([i, grid.kind[i]]); grid.kind[i] = 0;
+  }
+  const pivot = new THREE.Group();
+  pivot.position.set(hinge[0], 0, hinge[1]);
+  addGeo(pivot, meshGrid(d, { offset: [-hinge[0], 0, -hinge[1]] }));
+  group.add(pivot);
+  doors.list.push({ name, pivot, max: open, ang: 0, hold: 0, pos: [hinge[0], d.oy + 1, hinge[1]] });
+  return { restore: () => { for (const [i, k] of saved) grid.kind[i] = k; } };
+}
+function updateDoors(dt) {
+  for (const d of doors.list) {
+    d.hold -= dt;
+    const goal = d.hold > 0 ? d.max : 0, was = d.ang;
+    if (goal > 0 && was < 0.02 && sound.active) placeSound('door', undefined, ...d.pos);          // knarrt beim Aufgehen
+    d.ang += clamp(goal - d.ang, -dt * 2.2, dt * 1.6);
+    if (goal === 0 && was > 0.02 && d.ang <= 0.02) { d.ang = 0; placeSound('doorclose', undefined, ...d.pos); }   // fällt zu
+    d.pivot.rotation.y = d.ang;
+  }
+}
+window.__doors = doors;
+
 async function build(season) {
   state.building = true;
   loading.classList.add('show');
@@ -286,9 +311,12 @@ async function build(season) {
 
   await step('Karlshütte zimmern …');
   const hut = buildHut(season);
+  doors.list = [];
+  const hutDoor = doorPart(hut.grid, hut.door, 'hut', group);
   addGeo(group, meshGrid(hut.grid, { occluders: [hut.roof] }));
+  hutDoor.restore();
   roofGroup = new THREE.Group();
-  addGeo(roofGroup, meshGrid(hut.roof));
+  addGeo(roofGroup, meshGrid(hut.roof), { glass: matGlassOG });     // Dachboden: obere Giebelfenster mit eigenem Licht
   group.add(roofGroup);
 
   await step('Gelände, Bach und Forstweg anlegen …');
@@ -297,7 +325,9 @@ async function build(season) {
   const world = buildWorld(season, sites);
   const outb = [buildShed(season, SHED.c, world.groundAt), buildKlo(season, KLO.c, world.groundAt)];
   for (const b of outb) {
+    const dp = b.door ? doorPart(b.grid, b.door, 'klo', group) : null;
     addGeo(group, meshGrid(b.grid, { occluders: [b.roof] }), { glass: b.candle ? matCandle : matGlass });
+    if (dp) dp.restore();
     addGeo(roofGroup, meshGrid(b.roof));
   }
   // Schneedecke mit echter Höhe (nur Winter)
@@ -489,6 +519,18 @@ async function build(season) {
         l.position.set(...p); scene.add(l); return l;
       }),
       lantern: (() => { const l = new THREE.PointLight(0xffb45e, 0, 4, 2); l.position.set(...hut.anchors.lantern); l.position.z += 0.25; scene.add(l); return l; })(),
+      // Dachboden: Lampe unter dem First, Lichtkegel schräg nach unten aus den oberen Giebelfenstern
+      attic: (() => { const l = new THREE.PointLight(0xffc887, 0, 4.2, 2); l.position.set(...hut.anchors.attic); scene.add(l); return l; })(),
+      atticWin: hut.anchors.atticWindows.map((p) => {
+        const l = new THREE.SpotLight(0xffa04a, 0, 8, 0.6, 0.6, 1.6), sx = Math.sign(p[0]);
+        l.position.set(p[0] - sx * 0.2, p[1], p[2]); l.target.position.set(p[0] + sx * 3, p[1] - 2.6, p[2]);
+        scene.add(l, l.target); return l;
+      }),
+      // Deckenluke: schmale Kegel nach unten (OG → EG) und nach oben (EG → OG), ohne Schatten nur im Lukenquerschnitt
+      hatchDown: (() => { const a = hut.anchors.hatch, l = new THREE.SpotLight(0xffc887, 0, 4.5, 0.5, 0.7, 1.2);
+        l.position.set(a[0], a[1] + 0.9, a[2]); l.target.position.set(a[0] - 0.2, 0, a[2] - 0.3); scene.add(l, l.target); return l; })(),
+      hatchUp: (() => { const a = hut.anchors.hatch, l = new THREE.SpotLight(0xffc887, 0, 3.5, 0.5, 0.75, 1.4);
+        l.position.set(a[0], a[1] - 0.7, a[2]); l.target.position.set(a[0], a[1] + 3, a[2]); scene.add(l, l.target); return l; })(),
     };
   }
   state.firePos = world.firePit;
@@ -496,8 +538,19 @@ async function build(season) {
   if (!klo.light) { klo.light = new THREE.SpotLight(0xff9440, 0, 1.8, 1.45, 0.6, 2); scene.add(klo.light, klo.light.target); }
   klo.light.position.set(...outb[1].candle);
   klo.light.target.position.set(outb[1].candle[0], outb[1].candle[1] + 1, outb[1].candle[2]);
-  klo.path = FOOTPATHS[1]; snowpack.skipPath = FOOTPATHS[1];
-  klo.walkT = FOOTPATHS[1].reduce((L, p, i, a) => L + (i ? Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) : 0), 0) / 1.3;
+  snowpack.autoWalks = false;          // Fußspuren machen die Bewohner
+  residents.setWorld({ door: FOOTPATHS[0][0], paths: FOOTPATHS, shed: SHED.c, klo: KLO.c, fire: world.firePit, season,
+    // Boden unter der Mitte, höchstens 0,8 m über dem Gelände (Bank, Schopfboden, Schnee). Würde ab der aktuellen
+    // Höhe gesucht, stiegen die Figuren Bild für Bild über Tisch, Bank und Wand bis aufs Dach.
+    floor: (x, z) => { const g = heightAt(x, z); return walker.floorAt(x, z, g + 0.8, g - 2.5, 0); }, ground: (x, z) => heightAt(x, z),
+    openDoor: (name) => { if (!state.walk) doors.open(name); },          // im Zu-Fuß-Modus sieht man niemanden: Türen bleiben zu
+    // Bänke an der Hütte (Hüttenvoxel 12,5 cm): Blickrichtung, Sitzplätze, Weg ab der Tür
+    benches: [
+      { face: [-1, 0], seats: [[-3.75, 0.5], [-3.75, -0.5]], path: [FOOTPATHS[0][0], [-3, 3.4], [-4.15, 2.5]] },        // Westgiebel (real OSO)
+      { face: [1, 0], seats: [[3.81, -0.4], [3.81, -1.2]], path: [FOOTPATHS[0][0], [3, 3.4], [4.3, 2.4]] },             // Ostgiebel (real WNW)
+      { face: [0, 1], seats: [[1.6, 2.56], [2.3, 2.56]], path: [FOOTPATHS[0][0], [1.2, 3.3]] },                          // vor der Tür (real NNO)
+    ],
+    stamp: (x, z) => { if (snowpack.mesh) snowpack.stamp(x, z); } });
   for (const f of [fx.snow, fx.drift, fx.rain]) f.setHeightmap(hmTex, [-90, -90], 180);
   buildTour();
   console.info(`[karlshuette] Welt gebaut (${season}) in ${(performance.now() - t0).toFixed(0)} ms, Detailwelt ${(tWorld - t0).toFixed(0)} ms, ${treeCount} Instanz-Bäume, ${world.near.length} Detail-Bäume, Unterholz ${plantStats.plants} Pflanzen in ${plantStats.meshes} Varianten`);
@@ -582,6 +635,24 @@ const sunArc = {
 };
 // Lagerfeuer im Lauf des Abends: anzünden (klein, viel Rauch) → anwachsen → lodern (ab und zu nachgelegt)
 // → herunterbrennen → Glut, die noch ca. 2,5 Szenenstunden nachglimmt
+// Licht in Erdgeschoss und Dachboden, unabhängig voneinander. Je Tag neu gewürfelt: Schlafenszeit (OG kurz an,
+// dann EG aus), Aufstehen (OG an, dann EG), abends ab und zu jemand oben. Gilt nur im Dunkeln (siehe loop).
+const LP = { day: null, prevH: null };
+function lightPlan(h, winter) {
+  const jump = LP.prevH !== null && Math.min(Math.abs(h - LP.prevH), 24 - Math.abs(h - LP.prevH)) > 1.5;   // Zeitregler
+  if (LP.day === null || jump || (LP.prevH < 12 && h >= 12)) {                    // neuer Tag ab Mittag (Abend und Nacht gehören zusammen)
+    const r = (a, b) => a + Math.random() * (b - a), bed = r(22.1, 23.7) + (winter ? 0 : 0.4), wake = r(6.2, 7.4);
+    const visits = [];
+    for (let k = 0, n = Math.floor(r(0, 3)); k < n; k++) { const t = r(17.5, bed - 1); visits.push([t, t + r(0.2, 0.6)]); }
+    LP.day = { bed, wake, visits };
+  }
+  LP.prevH = h;
+  const D = LP.day, H = h < 12 ? h + 24 : h;               // Abend durchgehend bis in die Nacht zählen (Schlafenszeit kann nach Mitternacht liegen)
+  const eg = (H >= 15.5 && H < D.bed) || (h >= D.wake + 0.15 && h < 9.5);
+  const og = (H >= D.bed - 0.45 && H < D.bed + 0.35) || (h >= D.wake - 0.35 && h < D.wake + 0.25) || D.visits.some(([v0, v1]) => h >= v0 && h < v1);
+  return { eg, og };
+}
+window.__lights = () => ({ plan: LP.day, eg: state.glow, og: state.glowOG });
 const FIRE_WIN = { winter: [16.3, 22.5], summer: [20.5, 0.5] }, EMBER_H = 2.5;   // Sommer: Uhrzeit in MESZ
 function fireLife(h, winter) {
   const [a, b] = FIRE_WIN[winter ? 'winter' : 'summer'];
@@ -635,7 +706,7 @@ function loop() {
   weather.update(state.building ? 0 : dt, state.season, sun.alt, dh);
   snowpack.sunDir = sun.alt > -1.6 ? sun.dir : moon.dir;
   snowpack.update(dt, dh, weather, winter, sun.alt, h, state.cut > 0.5);
-  updateKlo(dt, dh, h, sun.alt, winter, elapsed);
+  updateKlo(dt, sun.alt, elapsed);
   weather.snow = winter ? clamp(snowpack.meanCm / 18, 0, 1) : 0;   // Schnee auf Ästen und im Fernbereich
   // Schnee auf den Ästen: wächst bei Schneefall (Szenenzeit), Wind schüttelt ihn schnell ab (Echtzeit), Sonne/Tauwetter lassen ihn tauen
   {
@@ -656,6 +727,10 @@ function loop() {
   if (!state.building) wildlife.update(dt, elapsed, h, sun.alt, camera.position, state.paused);
   if (!state.building) birds.update(dt, h, sun.alt, W.precip, camera.position);
   if (!state.building) forest.update(dt, elapsed, sun.alt, camera.position, state.paused);
+  if (!state.building) residents.update(dt, dh, h, elapsed, { paused: state.paused, show: !state.walk, sunAlt: sun.alt, winter, dayLen: state.dayLen,
+    fire: fireLife(h, winter), fireWin: FIRE_WIN[winter ? 'winter' : 'summer'], heat: winter ? (inRange(h, 6.5, 10) || inRange(h, 15.5, 22) ? 1 : 0) : (inRange(h, 7, 9) ? 1 : 0),
+    precip: W.precip, wind: weather.speed, cloud: W.cloud, temp: weather.temp, sunDir: sun.dir });
+  wildlife.people = residents.people();
   const wind = windFx.copy(weather.wind).multiplyScalar(0.12);   // für Rauch und Feuer (gedämpft)
 
   // Licht
@@ -688,10 +763,15 @@ function loop() {
 
   // Hüttenleben: Licht an, Ofen, Lagerfeuer
   updateHeadlamp(dt, sun.alt, W, W.precip);
-  const lightsOn = sun.alt < 4 && (inRange(h, 15.5, 0.8) || inRange(h, 6.2, 9.5));
-  state.glow += ((lightsOn ? 1 : 0) - state.glow) * Math.min(1, dt * 1.5);
+  const lp = lightPlan(h, winter);
+  const dark = sun.alt < 4;
+  state.glow += ((dark && lp.eg ? 1 : 0) - state.glow) * Math.min(1, dt * 1.5);          // Erdgeschoss
+  state.glowOG += ((dark && lp.og ? 1 : 0) - state.glowOG) * Math.min(1, dt * 1.5);      // Dachboden
+  updateDoors(dt);
   const flick = 0.93 + 0.05 * Math.sin(elapsed * 9.1) + 0.03 * Math.sin(elapsed * 23.7);
   matGlass.emissiveIntensity = state.glow * 1.25 * flick;
+  const flickOG = 0.94 + 0.04 * Math.sin(elapsed * 8.3 + 1) + 0.02 * Math.sin(elapsed * 21.1);
+  matGlassOG.emissiveIntensity = state.glowOG * 1.6 * flickOG;   // kleine Scheiben: etwas kräftiger
   if (fx) {
     fx.windows.forEach((l) => { l.intensity = state.glow * 7 * flick; });
     fx.lantern.intensity = state.glow * 1.8 * flick;
@@ -701,6 +781,13 @@ function loop() {
     fx.inside[0].intensity = state.glow * 1.4 * flick * inK;
     fx.inside[1].intensity = heat * 1.6 * (0.8 + 0.2 * Math.sin(elapsed * 7.3)) * inK;
     fx.inside[2].intensity = (state.glow * 1.1 + 0.6) * state.cut;
+    // Dachboden: Lampe (nur bei aufgesetztem Dach, sonst stünde sie frei über dem Erdgeschoss), Lichtkegel aus den Giebelfenstern,
+    // Licht durch die Deckenluke: von oben auf Treppe und Boden, von unten in den Dachboden
+    const roofOn = 1 - state.cut;
+    fx.attic.intensity = state.glowOG * 1.5 * flickOG * roofOn;
+    fx.atticWin.forEach((l) => { l.intensity = state.glowOG * 3.2 * flickOG * roofOn; });
+    fx.hatchDown.intensity = state.glowOG * 7 * flickOG;
+    fx.hatchUp.intensity = state.glow * 1.6 * flick * roofOn;
     fx.fire.update(dt, fireLife(h, winter), elapsed, wind);
     snowpack.heat = fx.fire.flame + fx.fire.ember * 0.3;           // Wärme des Feuers schmilzt Schnee ringsum
     const smokeRate = (winter ? 3 : 1.2) + state.glow * 3 + (inRange(h, 6.5, 9) ? 2 : 0);
@@ -802,11 +889,12 @@ const placeSound = (kind, base, x, y, z) => {
 wildlife.onSound = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
 birds.onCall = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
 forest.onSound = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
+residents.onSound = (kind, x, y, z) => placeSound(kind, undefined, x, y, z);
 icicles.onBreak = (x, y, z, len) => placeSound('clink', 0.15 + len * 0.8, x, y, z);
 snowpack.onSound = (kind, x, y, z) => placeSound(kind, kind === 'thump' ? 0.9 : 0.7, x, y, z);
 snowpack.onAvalanche = (x0, z0, x1, z1) => icicles.breakIn(x0, z0, x1, z1);
 window.__birds = birds; window.__birdStatus = () => birds.status(camera.position);
-window.__klo = klo; window.__forest = forest; window.__forestStatus = () => forest.status(camera.position);
+window.__klo = klo; window.__res = residents; window.__forest = forest; window.__forestStatus = () => forest.status(camera.position);
 // Ton: Browser erlauben Audio erst nach einer Nutzeraktion
 const soundBtn = document.getElementById('sound'), soundCta = document.getElementById('soundcta');
 const syncSound = () => {

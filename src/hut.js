@@ -453,6 +453,12 @@ export function buildHut(season) {
       ],
       lantern: [-5.5 * v, 15.5 * v, 18.5 * v],
       inside: [[-17 * v, 13 * v, -8 * v], [23 * v, 9 * v, 5 * v], [0, 16 * v, 0]],   // Tischlampe, Herd, Raum
+      hatch: [22.5 * v + v / 2, 21 * v, -7 * v + v / 2],                              // Deckenluke über der Treppe (Mitte, Unterkante Decke)
+      attic: [0, 29 * v, 0],                                                           // Lampe im Dachboden
+      atticWindows: [[-3.45, 3.55, 0], [3.35, 3.55, 0]],                               // Giebelfenster oben (W, O)
     },
+    // Tür als drehbares Teil: Gitterindizes (Türblatt z = 16, Strebe innen z = 15, Griff außen z = 17),
+    // Scharnier links (x = -2) an der Innenkante des Türblatts; geht nach innen (-z) auf
+    door: { box: [-2 + OX, 5 + OX, 2, 17, 15 + OZ, 17 + OZ], hinge: [-2 * v, 16 * v], open: 1.35 },
   };
 }

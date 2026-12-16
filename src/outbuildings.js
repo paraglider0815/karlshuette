@@ -201,5 +201,8 @@ export function buildKlo(season, c, groundAt) {
   }
   // Kerze in der Laterne (lokal 10, F+6, 2): Mitte des Glas-Voxels in Weltkoordinaten
   const candle = [g.wx(10 + O) + V / 2, (g.wy(F + 6) + g.wy(F + 7)) / 2, g.wz(D - 1 - 2 + O) + V / 2];
-  return { grid: g, roof, candle, inner: [x0 + (O + 1) * V, floorY - 0.3, z0 + (O + 1) * V, x0 + (O + W - 1) * V, floorY + 1.9, z0 + (O + D - 1) * V] };
+  // Tür als drehbares Teil: Türblatt (lokal i 3..9, k = D-1 → Gitter-z O) und Griff außen (Gitter-z O-1);
+  // Scharnier an der Außenkante bei i = 3, geht nach außen (-z) auf
+  const door = { box: [3 + O, 9 + O, F + 1, F + 15, O - 1, O], hinge: [g.wx(3 + O), g.wz(O)], open: 1.65 };
+  return { grid: g, roof, candle, door, inner: [x0 + (O + 1) * V, floorY - 0.3, z0 + (O + 1) * V, x0 + (O + W - 1) * V, floorY + 1.9, z0 + (O + D - 1) * V] };
 }

@@ -736,9 +736,14 @@ const HUNT = {
 };
 const now = () => new Date().toLocaleTimeString();
 const FAR = { x: 1e6, y: 0, z: 1e6 };
+// Fluchtdistanz vor Bewohnern (m): echtes Wild flieht vor Menschen viel früher als vor der Kamera,
+// die man zum Beobachten nah heranführen können soll
+const PEOPLE_SHY = { reh: 25, hirsch: 32, fuchs: 18, wolf: 45, hase: 14 };
+const BIG = new Set(['reh', 'hirsch', 'fuchs', 'wolf', 'hase']);
 
 export class Wildlife {
   constructor(scene, mat) {
+    this.people = [];   // Bewohner draußen (residents.js): verscheuchen wie die Kamera
     this.scene = scene; this.mat = mat;
     this.herds = []; this.fox = null; this.wolf = null; this.hare = null; this.mice = [];
     this.small = [];        // Vögel, Bussard, Eichhörnchen: { kind, list, ... }
@@ -817,7 +822,7 @@ export class Wildlife {
     return best;
   }
   /** Lichtungsbesuch möglich (nie zwei Arten gleichzeitig, Pausen zwischen Besuchen) */
-  canVisit(kind) { return !this.busy && this.cool.any <= 0 && (this.cool[kind] ?? 0) <= 0; }
+  canVisit(kind) { return !this.busy && this.cool.any <= 0 && (this.cool[kind] ?? 0) <= 0 && !(BIG.has(kind) && this.people.length); }
   /** Punkt einige Meter weiter in den Wald hinein (öffentlich für forest.js) */
   deepOf(p, dist) { return this._deep(p, dist); }
 
@@ -1103,8 +1108,8 @@ export class Wildlife {
     const red = H.kind === 'hirsch', walk = red ? 0.85 : 0.7;
     H.t += dt;
     const shy = red ? 10 : 7;
-    const close = H.deer.find((a) => Math.hypot(camPos.x - a.x, camPos.z - a.z) < shy && camPos.y - a.root.position.y < 6);
-    if (close && !H.fled) this._scare({ kind: H.kind, a: close, H }, { x: camPos.x, z: camPos.z });
+    const close = H.deer.find((a) => { const c = this._src(a.x, a.z, camPos, H.kind); return Math.hypot(c.x - a.x, c.z - a.z) < shy && c.y - a.root.position.y < 6; });
+    if (close && !H.fled) { const c = this._src(close.x, close.z, camPos, H.kind); this._scare({ kind: H.kind, a: close, H }, { x: c.x, z: c.z }); }
     for (const a of H.deer) {
       const T = a.task;
       T.wait = (T.wait || 0) - dt;
@@ -1159,11 +1164,12 @@ export class Wildlife {
     if (F.carry) { F.carry.t -= dt; if (F.carry.t <= 0) { disposeModel(F.carry.m); F.carry = null; } }
     // Menschen: der Wolf meidet sie weiträumig, der Fuchs erst auf kurze Distanz
     const shy = wolf ? 14 : 5;
-    const close = Math.hypot(camPos.x - F.x, camPos.z - F.z) < shy && camPos.y - F.root.position.y < shy;
+    const src = this._src(F.x, F.z, camPos, F.kind);
+    const close = Math.hypot(src.x - F.x, src.z - F.z) < shy && src.y - F.root.position.y < shy;
     if (close && !['flee', 'deep', 'gone'].includes(T.s)) {
       if (T.hunt && T.hunt.q.kind === 'maus') T.hunt.q.a.hunted = false;
       T.hunt = null; F.jump = null;
-      const away = this._edgeAway([camPos.x, camPos.z], [F.x, F.z]);
+      const away = this._edgeAway([src.x, src.z], [F.x, F.z]);
       T.s = 'flee'; F.neckGoal = 0; F.goTo(away[0], away[1], wolf ? 7 : 5.5, 'run');
     }
     if (T.hunt) this._chase(F, dt);
@@ -1213,8 +1219,9 @@ export class Wildlife {
 
   _updateHare(dt, elapsed, camPos) {
     const A = this.hare, T = A.task;
-    if (!['flee', 'deep', 'gone'].includes(T.s) && Math.hypot(camPos.x - A.x, camPos.z - A.z) < 8 && camPos.y - A.root.position.y < 5)
-      this._scare({ kind: 'hase', a: A }, { x: camPos.x, z: camPos.z });
+    const src = this._src(A.x, A.z, camPos, 'hase');
+    if (!['flee', 'deep', 'gone'].includes(T.s) && Math.hypot(src.x - A.x, src.z - A.z) < 8 && src.y - A.root.position.y < 5)
+      this._scare({ kind: 'hase', a: A }, { x: src.x, z: src.z });
     A.pitchAdd = 0;
     if (T.s === 'enter') {
       if (!A.target) { T.s = 'feed'; T.left = 25 + Math.random() * 45; T.next = 0; }
@@ -1265,7 +1272,8 @@ export class Wildlife {
 
   _updateMice(dt, elapsed, camPos) {
     for (const m of this.mice) {
-      if (Math.hypot(camPos.x - m.x, camPos.z - m.z) < 2.5 && camPos.y - m.y < 2.5) m.flee([camPos.x, camPos.z]);
+      const c = this._src(m.x, m.z, camPos);
+      if (Math.hypot(c.x - m.x, c.z - m.z) < 2.5 && c.y - m.y < 2.5) m.flee([c.x, c.z]);
       m.update(dt, this._env(), elapsed);
     }
     const gone = this.mice.filter((m) => m.s === 'gone');
@@ -1281,7 +1289,7 @@ export class Wildlife {
       if (G.kind === 'vogel') {
         G.t += dt;
         const onGround = G.list.filter((m) => m.s === 'ground');
-        const scared = onGround.some((m) => Math.hypot(camPos.x - m.x, camPos.y - m.y, camPos.z - m.z) < 5);
+        const scared = onGround.some((m) => { const c = this._src(m.x, m.z, camPos); return Math.hypot(c.x - m.x, c.y - m.y, c.z - m.z) < 5; });
         if (onGround.length && !G.left && (scared || G.t > G.stay)) {
           G.left = true;
           const T = this._trunk(() => true);
@@ -1305,7 +1313,8 @@ export class Wildlife {
         });
       } else if (G.kind === 'eichhorn') {
         const m = G.list[0];
-        if (!m.flee && Math.hypot(camPos.x - m.x, camPos.z - m.z) < 4 && camPos.y - m.y < 4) {
+        const c = this._src(m.x, m.z, camPos);
+        if (!m.flee && Math.hypot(c.x - m.x, c.z - m.z) < 4 && c.y - m.y < 4) {
           m.flee = true; m.pause = 0;
           this._sound('squirrel', m.x, m.y, m.z);
           if (m.s === 'down') m.s = 'up', m.trees[1] = m.trees[0];
@@ -1349,10 +1358,21 @@ export class Wildlife {
     }
   }
 
+  /** Nächste Störung an (x, z): Kamera oder ein Bewohner draußen (this.people, je { x, y: Kopfhöhe, z }) */
+  _src(x, z, cam, kind) {
+    let best = cam, d = Math.hypot(cam.x - x, cam.z - z);
+    // Bewohner wirken auf größere Distanz: Abstand für den Vergleich mit der Fluchtdistanz der Kamera skalieren
+    const k = kind && PEOPLE_SHY[kind] ? (kind === 'reh' ? 7 : kind === 'hirsch' ? 10 : kind === 'wolf' ? 14 : kind === 'fuchs' ? 5 : 8) / PEOPLE_SHY[kind] : 1;
+    for (const p of this.people) { const e = Math.hypot(p.x - x, p.z - z) * k; if (e < d) { d = e; best = { x: x + (p.x - x) * k, y: p.y, z: z + (p.z - z) * k, person: true }; } }
+    return best;
+  }
+  /** Bewohner im Umkreis r um (x, z)? */
+  peopleNear(x, z, r) { return this.people.some((p) => Math.hypot(p.x - x, p.z - z) < r); }
+
   /** dt Echtzeit; hours Szenenzeit; sunAlt; camPos */
   update(dt, elapsed, hours, sunAlt, camPos, paused) {
     this.sunAlt = sunAlt;
-    if (this.tame) camPos = FAR;   // Debug: Kamera verscheucht nichts
+    if (this.tame) { camPos = FAR; this.people = []; }   // Debug: Kamera und Bewohner verscheuchen nichts
     const twilight = sunAlt > -12 && sunAlt < 10, night = sunAlt < -6, day = sunAlt > 2, dusk = twilight || night;
     const winter = this.season === 'winter', dry = 1 - clamp(this.precip * 1.3, 0, 0.95);
     if (!paused) {
