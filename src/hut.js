@@ -339,7 +339,11 @@ export function buildHut(season) {
 
     // --- Dachboden: Matratzen, Firstsäulen innen ---
     for (const x of [-26, 25]) BOX(x, 22, -1, x, 35, 0, K.WOOD, (xx, y, z) => vary(0x9c7448, 0.05, hash3(xx, y, z)));
-    for (const [x0, z0, w, h] of [[-22, -9, 7, 3], [-12, -10, 7, 3], [-2, 3, 7, 3], [8, 2, 7, 3], [-20, 2, 7, 6], [2, -9, 7, 6]])
+    // Schlafplatz des zweiten Bewohners: Matratze mit blauem Schlafsack (Kopf zum Westgiebel)
+    BOX(-16, 22, -10, -2, 23, -5, K.SOLID, (x, y, z) => vary(0xc6ccd0, 0.04, hash3(x, y, z)));
+    BOX(-15, 24, -9, -6, 24, -6, K.SOLID, (x, y, z) => vary(0x3b5f8f, 0.08, hash3(x, y, z)));
+    BOX(-16, 24, -9, -15, 24, -6, K.SOLID, (x, y, z) => vary(0xe8e6df, 0.04, hash3(x, y, z)));   // Kissen
+    for (const [x0, z0, w, h] of [[-22, -9, 5, 3], [-2, 3, 7, 3], [8, 2, 7, 3], [-20, 2, 7, 6], [2, -9, 7, 6]])
       BOX(x0, 22, z0, x0 + w, 22 + Math.min(h, 2), z0 + (h > 3 ? 1 : 4), K.SOLID, (x, y, z) => vary(0xc6ccd0, 0.04, hash3(x, y, z)));
   }
 
@@ -440,9 +444,22 @@ export function buildHut(season) {
         if (y >= 21 || eave || gutter) { roof.kind[i] = k; roof.col[i] = g.col[i]; g.kind[i] = 0; }
       }
 
+  // Dachboden (Boden und was darauf liegt) getrennt vom Dach: Innenansicht zweistufig (erst Dach weg, dann auch Dachboden)
+  const attic = new VoxelGrid({ nx: g.nx, ny: g.ny, nz: g.nz, size: g.size, ox: g.ox, oy: g.oy, oz: g.oz });
+  for (let y = 21; y <= 27; y++)
+    for (let iz = 0; iz < g.nz; iz++)
+      for (let ix = 0; ix < g.nx; ix++) {
+        const x = ix - OX, z = iz - OZ;
+        if (x < -26 || x > 25 || z < -16 || z > 15) continue;
+        if (y > 21 && (x === -26 || x === 25)) continue;                       // Firstsäulen gehören zum Dach
+        const i = g.idx(ix, y, iz), k = roof.kind[i];
+        if (!k) continue;
+        attic.kind[i] = k; attic.col[i] = roof.col[i]; roof.kind[i] = 0;
+      }
+
   const v = HUT_VOXEL;
   return {
-    grid: g, roof,
+    grid: g, roof, attic,
     anchors: {
       chimney: [32 * v, 55 * v, 7 * v],
       windowLights: [

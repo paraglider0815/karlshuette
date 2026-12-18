@@ -70,13 +70,15 @@ export function buildShed(season, c, groundAt) {
   leaf((u, j, col) => P(12 + u, j, 0, K.WOOD, col));
   for (const j of [F + 4, F + 13]) for (let u = 0; u < 4; u++) P(12 + u, j, -1, K.SOLID, 0x9aa0a4);   // Bänder
   P(13, F + 11, -1, K.SOLID, 0xe9edd2); P(14, F + 11, -1, K.SOLID, 0xe9edd2); P(13, F + 10, -1, K.SOLID, 0xd8ddc0); // Zettel
-  leaf((u, j, col) => P(28, j, -1 - u, K.WOOD, col));                                        // offener Flügel
+  leaf((u, j, col) => P(27 - u, j, 0, K.WOOD, col));                                         // rechter Flügel (drehbar, tagsüber offen)
   // Pfosten
   for (const [i, k] of [[20, 13], [0, 0], [L - 1, 0], [0, D - 1], [L - 1, D - 1], [11, 0], [28, 0]])
     for (let j = F + 1; j <= top(k); j++) P(i, j, k, K.WOOD, vary(0xa3845c, 0.05, hash3(i, j, k)));
   for (let i = 1; i < L - 1; i++) P(i, top(13), 13, K.WOOD, vary(0xa3845c, 0.05, hash3(i, 1, 13)));   // Pfette
 
-  // Brennholz: links und hinten aufgeschichtet (Stirnseiten hell, Rinde dunkel), oben unregelmäßig
+  // Brennholz: links und hinten aufgeschichtet (Stirnseiten hell, Rinde dunkel), oben unregelmäßig.
+  // pile: Gitterindizes des Stapels in der Reihenfolge, in der Holz geholt wird (oben vorn zuerst)
+  const pile = [];
   for (let i = 1; i < L - 1; i++) for (let k = 1; k < D - 1; k++) {
     let h = 0;
     if (i < 19 && k > 5) h = 15 - Math.floor(Math.max(0, 9 - k) * 1.2) - Math.floor(hash3(i, k, 4) * 3);
@@ -86,11 +88,17 @@ export function buildShed(season, c, groundAt) {
       const r = hash3(i, j, k);
       const col = r < 0.55 ? vary(0xdcbb88, 0.1, hash3(i + 1, j, k)) : r < 0.85 ? vary(0xc49a66, 0.1, r) : vary(0x5a4a3e, 0.1, r);
       P(i, j, k, K.WOOD, col);
+      if (h > 1) pile.push([g.idx(i + O, j, k + O), j, k, col]);
     }
   }
+  pile.sort((a, b) => b[1] - a[1] || a[2] - b[2]);
   // Hackklotz (Mitte vorn) mit hellem Schnittholz
   for (let i = 19; i <= 21; i++) for (let k = 5; k <= 7; k++) for (let j = F + 1; j <= F + 4; j++)
     P(i, j, k, K.WOOD, j === F + 4 ? 0xd8c09a : vary(0x6b5442, 0.1, hash3(i, j, k)));
+  // Axt im Klotz (Stiel schräg nach hinten), ein paar Späne
+  for (let s2 = 0; s2 < 6; s2++) P(20, F + 5 + s2, 7 + (s2 >> 1), K.WOOD, 0x9c7445);
+  P(20, F + 5, 6, K.SOLID, 0x8d9296); P(20, F + 5, 5, K.SOLID, 0x8d9296);
+  for (const [i, k] of [[17, 4], [23, 6], [22, 9], [18, 8]]) P(i, F + 1, k, K.WOOD, 0xdcbb88);
   // Regal rechts mit schwarzer Pfanne, Grillrost, Schaufeln, Säge, Karton mit Anfeuerholz
   for (let i = 32; i <= 38; i++) for (let k = 4; k <= 12; k++) P(i, F + 7, k, K.WOOD, vary(0xb08f62, 0.06, hash3(i, 7, k)));
   for (const [i, k] of [[32, 4], [32, 12], [38, 4], [38, 12]]) for (let j = F + 1; j < F + 7; j++) P(i, j, k, K.WOOD, 0xa3845c);
@@ -118,7 +126,9 @@ export function buildShed(season, c, groundAt) {
     snowPass(roof, { prob: { [K.ROOF]: 1 } });
   }
   // Innenraum (ohne Raureif): innerhalb der Wände, Boden bis knapp unter das Dach
-  return { grid: g, roof, inner: [x0 + (O + 1) * V, floorY - 0.3, z0 + (O + 1) * V, x0 + (O + L - 1) * V, floorY + 2.0, z0 + (O + D - 1) * V] };
+  // rechter Türflügel: Scharnier an der Außenkante bei i = 28, öffnet nach außen (−z)
+  const door = { box: [20 + O, 27 + O, F + 1, F + 16, O, O], hinge: [x0 + (28 + O) * V, z0 + O * V], open: -Math.PI / 2 };
+  return { grid: g, roof, door, pile: pile.map(([i, , , c]) => [i, c]), inner: [x0 + (O + 1) * V, floorY - 0.3, z0 + (O + 1) * V, x0 + (O + L - 1) * V, floorY + 2.0, z0 + (O + D - 1) * V] };
 }
 
 // ---------------- Klohäuschen ----------------

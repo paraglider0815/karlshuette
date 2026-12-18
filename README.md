@@ -51,7 +51,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - **Fußspuren** der Hüttengäste, die wieder zuschneien.
   - Regen macht Flächen nass. Gewitter bringen Blitze und Donner.
   - **Temperatur und Tauwetter**: Über ca. +1 °C regnet es statt zu schneien, die Schneedecke taut.
-  - **Bach mit Pegel**: Regen und Schmelzwasser lassen ihn anschwellen, er wird trüb und tritt über die Ufer; bei Frost friert er zu. Pfützen auf dem Erdweg füllen sich und frieren. Der zweispurige Erdweg von der Wegkreuzung endet vor der Hütte; talwärts am Klo vorbei geht ein schmaler Fußweg weiter (Erde mit Wurzeln, keine Spuren, keine Pfützen).
+  - **Bach mit Pegel**: Regen und Schmelzwasser lassen ihn anschwellen, er wird trüb und tritt über die Ufer; bei Frost friert er zu. Pfützen auf dem Erdweg füllen sich und frieren. Der Böschungsbach hinter der Hütte ist ein schmales Rinnsal. Man hört den Bach je nach Wassermenge mit einer anderen Aufnahme (wenig, mittel, viel, Schmelzwasser), sanft überblendet. Der zweispurige Erdweg von der Wegkreuzung endet vor der Hütte; talwärts am Klo vorbei geht ein schmaler Fußweg weiter (Erde mit Wurzeln, keine Spuren, keine Pfützen).
   - **Eiszapfen** an allen Traufen wachsen, tropfen, tauen und brechen ab.
   - **Dachlawinen**: Liegt viel Schnee auf dem Dach (bis knapp 1 m) und wird es warm, rutscht eine ganze Dachseite ab und bleibt als Wall unter der Traufe liegen.
   - **Schnee auf den Bäumen** wächst bei Schneefall und wird bei Wind schnell abgeschüttelt, mit stäubenden Schneewolken.
@@ -77,17 +77,25 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   Jeder Vogel sitzt auf einer Singwarte (Baumspitze, Specht am Stamm, Kauz in der Krone). Er singt in Strophenfolgen mit Pausen, mit Morgenchor, Abendgesang und Pausen bei Regen, und wechselt ab und zu fliegend den Baum. Modelle entstehen erst in Kameranähe.
 - **Hüttenbewohner** (`src/residents.js`): Zwei Bewohner erscheinen beim Zuschauen als durchsichtige, schwach leuchtende Figuren; Jacke, Hose, Schuhe, Gesicht und Mütze sind leicht farbig angedeutet. Im Zu-Fuß-Modus sind sie unsichtbar, ihr Tun läuft aber weiter (Fußspuren, Kerze).
   - Sie holen Holz im Schopf und tragen es in die Hütte (im Winter zu den Heizzeiten).
-  - Rechtzeitig vor dem Lagerfeuer bringt einer Holz zur Feuerstelle und zündet kniend an. Andere kommen dazu, wärmen die Hände, legen nach und gehen hinein, wenn es herunterbrennt.
+  - **Alltag drinnen:** Nachts schlafen sie, die rote Jacke unten im Bett, die blaue oben auf der Matratze im Dachboden. Morgens und abends kocht einer am Herd (Glut und Rauch stärker), abends lesen beide auf der Eckbank. Zu sehen in der Innenansicht: Der Knopf „Innenraum“ nimmt erst das Dach ab (Dachboden sichtbar), beim zweiten Druck auch den Dachboden (Erdgeschoss). Die Regie zeigt sie drinnen nur selten.
+  - Das Licht folgt ihnen: unten, solange jemand unten wach ist, oben beim Zubettgehen und Aufstehen.
+  - Morgens recken und strecken sie sich manchmal beim ersten Hinausgehen.
+  - Rechtzeitig vor dem Lagerfeuer bringt einer Holz zur Feuerstelle, legt es ab und zündet kniend an. Der andere kommt meist dazu und bringt einen Hocker aus der Hütte mit, auf dem er sitzt; danach tragen sie die Hocker wieder hinein.
+  - Unwetter (sehr starker Schnee oder Regen): Sie gehen nur noch aufs Klo oder holen Holz, brechen alles andere ab und gehen hinein, Wanderer kehren um. Herrscht Unwetter zu Beginn des Lagerfeuers, bleibt es aus; kommt es später, brennt das Feuer schneller herunter.
+  - Wege: Gibt es in der Nähe (±8 m) einen flacheren Weg als die geplante Linie, nehmen sie den. Sie gehen mit eigenem Tempo, laufen sanft an und aus, sind bergauf langsamer und runden Ecken.
+  - Holzschopf: Tagsüber steht der rechte Flügel offen, abends schließt ihn einer, morgens öffnet er ihn wieder (im Zu-Fuß-Modus prallt man an der geschlossenen Tür ab). Holzholen macht den Stapel sichtbar kleiner; zum Hacken holen sie Rundholz vom Holzpolter, spalten es am Hackklotz im Schopf und schichten es auf.
+  - Schnee: Zum Wasserschmelzen holen sie Schnee vom Haufen neben dem Eingang; fehlt er, schaufeln sie zuerst den Platz vor der Tür frei. Ab 1 m Schnee räumen sie die Wege zu Klo und Schopf, der Schnee landet seitlich als Wall. Wo sie oft gehen, wird der Schnee immer fester getreten (Hohlweg).
   - Man hört sie: Schritte im Schnee (Aufnahme), auf Harsch und Boden, Holzscheite, Hacken, Schneeschaufeln, Brutzeln am Feuer, Wasserschöpfen, Türen.
   - Am Feuer halten einige einen Stock mit Wurst in die Flammen.
   - Sie hacken am Hackklotz im Schopf Holz (man hört die Schläge) und tragen es hinein.
   - Bei Sonne sitzen sie auf der Bank, die zur Sonne schaut (Westgiebel morgens, Ostgiebel abends).
-  - Sie gehen aufs Klo, holen morgens Wasser am Bächlein (im Winter Schnee im Topf zum Schmelzen) und wandern tagsüber bei trockenem Wetter zu zweit oder allein auf dem Erdweg in den Wald und kommen zurück.
-  - Wild flieht vor ihnen früher als vor der Kamera (Reh ab etwa 25 m), Großwild kommt nicht auf die Lichtung, solange jemand draußen ist.
+  - Sie gehen aufs Klo und holen morgens Wasser am Bächlein. Wanderungen machen sie immer zu zweit: talwärts auf dem Fußweg am Klo vorbei oder bergwärts am Schopf vorbei zur Wegkreuzung und dort geradeaus, links oder rechts. Erst etwa 70–90 m von der Hütte verschwinden sie im Wald; die Regie begleitet sie.
+  - Wild flieht vor ihnen früher als vor der Kamera (Reh ab etwa 25 m). Großwild kommt nicht auf die Lichtung, solange jemand dort ist (Klogänge am Rand und Wanderer weit weg zählen nicht). Sie sind eher selten draußen, damit man auch Tiere sieht.
+  - **Einstieg:** Die Szene beginnt mit der Großaufnahme eines Vogels auf dem Fahrweg vor der Hütte, dann zoomt die Kamera heraus, bis die ganze Hütte zu sehen ist. Erst danach erscheinen Bewohner (ohne Kamerafahrt erst nach 2–3 Minuten; `?bewohner=sofort` zum Testen).
   - Die Wege laufen in echter Zeit (1,25 m/s). Bei normalem Tempo vergehen dabei mehrere Szenenstunden; der Feuermacher geht deshalb früh genug los.
   - Sie öffnen die Hüttentür (geht nach innen auf) und die Klotür (nach außen) beim Hinaus- und Hineingehen, danach fallen sie hörbar zu. Im Zu-Fuß-Modus bleiben die Türen zu.
-  - Konsole: `__res.status()`, `__res.job('holz' | 'hacken' | 'feuer' | 'amfeuer' | 'grillen' | 'klo' | 'wasser' | 'schnee' | 'bank' | 'wandern')`.
-- **Licht in Erdgeschoss und Dachboden getrennt** (`lightPlan` in `src/main.js`): Je Tag neu gewürfelt gehen im Dunkeln das EG-Licht (abends bis zur Schlafenszeit, morgens nach dem Aufstehen) und das Dachbodenlicht (beim Schlafengehen und Aufstehen, abends ab und zu für eine Weile) unabhängig an und aus. Oben leuchten die kleinen Giebelfenster, durch die Deckenluke fällt Licht auf Treppe und Dielen bzw. nach oben in den Dachboden. Konsole: `__lights()`.
+  - Konsole: `__res.status()`, `__res.job('holz' | 'hacken' | 'feuer' | 'amfeuer' | 'grillen' | 'klo' | 'wasser' | 'schnee' | 'bank' | 'wandern' | 'wandern:talwärts|geradeaus|links|rechts' | 'räumen' | 'schopfauf' | 'schopfzu')`, `__woodpile.left()`.
+- **Licht in Erdgeschoss und Dachboden getrennt** (`residents.lights()`): Im Dunkeln folgen EG- und Dachbodenlicht den Bewohnern (wach unten bzw. oben, Zubettgehen, Aufstehen). Oben leuchten die kleinen Giebelfenster, durch die Deckenluke fällt Licht auf Treppe und Dielen bzw. nach oben in den Dachboden. Konsole: `__lights()`.
 - **Kerze im Klohäuschen**: Die Klogänge macht ein Bewohner, nachts seltener. Im Winter führt die Fußspur hin und zurück.
   - Ist es dunkel, brennt die Kerze in der Laterne, solange er drin ist, und geht danach wieder aus.
   - Der Schein ist warm, schwach und flackernd. Ein Lichtkegel nach oben erhellt die Innenwände, das Fenster zeigt nur einen schwachen Abglanz.

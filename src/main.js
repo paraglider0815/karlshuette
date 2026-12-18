@@ -135,7 +135,7 @@ const INTRO_SEC = 24, INTRO_R = 90, INTRO_PHI = 0.72;
 
 // ---------- Kamerafahrt über alle Highlights ----------
 // p/t: Kameraposition / Blickziel in Szenen-Metern, Höhe jeweils über Gelände (bei der Hütte über dem Hüttenplatz).
-// in: bei diesem Wegpunkt ist das Dach abgenommen (Blick in den Innenraum).
+// in: bei diesem Wegpunkt ist das Dach abgenommen (Blick in den Innenraum); in: 1 nur das Dach (Dachboden sichtbar).
 const TOUR = [
   { name: 'Türseite',          p: [4, 2.4, 10.5],   t: [0, 1.4, 1] },
   { name: 'Holzschopf',        p: [6.5, 2.6, 4.2],  t: [13.7, 1.4, 11.2] },
@@ -152,6 +152,7 @@ const TOUR = [
   { name: 'Innen: Türseite',   p: [-1, 6.6, 6.2],   t: [-0.5, 0.5, -0.4], in: true },
   { name: 'Innen: Küche',      p: [5.5, 7.2, -4],   t: [1.2, 0.5, 0.3], in: true },
   { name: 'Innen: Essecke',    p: [-6.8, 6.2, -2.5], t: [-1.6, 0.6, 0.2], in: true },
+  { name: 'Innen: Dachboden',  p: [-3.5, 8.4, 5.5],  t: [-0.8, 2.9, -0.6], in: 1 },
   { name: 'Überblick',         p: [-10, 18, 6],     t: [0, 1.0, 0] },
 ];
 let tourCurves = null, tourDur = [], tourTotal = 0;
@@ -191,13 +192,16 @@ function updateKlo(dt, sunAlt, elapsed) {
 // dorthin, umkreist sie langsam und folgt ihr; sonst die bisherigen Stationen (TOUR). Drehung, Neigung und Fahrt
 // sind auf langsame Höchstgeschwindigkeiten begrenzt. Als Blickwinkel nimmt sie den nächstliegenden freien.
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
-const director = { shot: null, station: 0, seen: new Map(), log: [] };
+const director = { shot: null, station: 0, seen: new Map(), log: [], queue: [] };
 let treeGrid = null;   // nahe Bäume (alle Voxel inkl. Nadeln) für die Sichtprüfung
 /** sichtbare Motive: Bewohner draußen, Wild auf der Lichtung, gelandete Vögel, Eichhörnchen */
 function subjects() {
   const out = [];
-  const add = (key, kind, obj, pos, r) => { if (Math.hypot(pos[0], pos[2]) < 70) out.push({ key, kind, obj, pos, r }); };
-  residents.list.forEach((q, i) => { if (q.where === 'out' && q.fig.root.visible && Math.hypot(q.x, q.z) < 52) add('bewohner' + i, 'bewohner', q, [q.x, q.y + 1.0, q.z], 7.5); });
+  const add = (key, kind, obj, pos, r) => { if (Math.hypot(pos[0], pos[2]) < 92) { const o = { key, kind, obj, pos, r }; out.push(o); return o; } };
+  residents.list.forEach((q, i) => {
+    if (q.where === 'out' && q.vis > 0.5 && Math.hypot(q.x, q.z) < 88) add('bewohner' + i, 'bewohner', q, [q.x, q.y + 1.0, q.z], 7.5);
+    else if (q.where === 'hut' && !state.walk) { const o = add('bewohner' + i, 'bewohner', q, [q.x, q.y + 0.6, q.z], 6.5); if (o) o.in = q.attic ? 1 : 2; }
+  });
   for (const H of wildlife.herds) H.deer.forEach((a, i) => { if (a.alive !== false) add(`${H.kind}${i}@${wildlife.herds.indexOf(H)}`, H.kind, a, [a.x, a.root.position.y + 0.8, a.z], 10); });
   for (const [k, a] of [['fuchs', wildlife.fox], ['wolf', wildlife.wolf], ['hase', wildlife.hare]]) if (a && a.root && a.alive !== false) add(k, k, a, [a.x, a.root.position.y + 0.4, a.z], 8);
   for (const G of wildlife.small) {
@@ -236,14 +240,18 @@ function nextShot() {
   const subs = subjects().filter((q) => now - (director.seen.get(q.key) ?? -1e9) > 40);
   // Tiere zuerst (seltener), dann Bewohner; jeweils zufällig
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
-  const animals = subs.filter((q) => q.kind !== 'bewohner'), people = subs.filter((q) => q.kind === 'bewohner');
+  // Bewohner drinnen (Dach ab) nur selten und nur, wenn draußen niemand zu sehen ist
+  const outside = subs.filter((q) => q.kind === 'bewohner' && !q.in);
+  const animals = subs.filter((q) => q.kind !== 'bewohner'), people = outside.length ? outside : Math.random() < 0.2 ? subs.filter((q) => q.in) : [];
   for (const q of [...(animals.length ? [pick(animals)] : []), ...(people.length ? [pick(people)] : [])]) {
     _a.set(...q.pos);
-    const ang = freeAngle(_a, q.r, 1.2);
+    // drinnen: von schräg oben durch das abgenommene Dach
+    const ang = q.in ? { th: orbit.theta, r: q.r, ph: 0.75 } : freeAngle(_a, q.r, 1.2);
     if (!ang) continue;
     director.seen.set(q.key, now);
     director.log.push(`${state.hours.toFixed(1)} ${q.key}`); if (director.log.length > 20) director.log.shift();
-    return { kind: q.kind, key: q.key, obj: q.obj, get: () => (q.kind === 'bewohner' ? (q.obj.where === 'out' ? [q.obj.x, q.obj.y + 1.0, q.obj.z] : null)
+    return { kind: q.kind, key: q.key, obj: q.obj, in: q.in || 0, get: () => (q.kind === 'bewohner' ? (q.obj.where === 'out' && !q.in ? [q.obj.x, q.obj.y + 1.0, q.obj.z]
+        : q.in && q.obj.where === 'hut' && (q.obj.attic ? 1 : 2) === q.in ? [q.obj.x, q.obj.y + 0.6, q.obj.z] : null)
       : q.obj.s === 'gone' || q.obj.alive === false ? null : q.obj.root ? [q.obj.x, q.obj.root.position.y + (q.pos[1] - q.obj.root.position.y), q.obj.z] : [q.obj.x, q.obj.y + 0.2, q.obj.z]),
       th: ang.th, r: ang.r, ph: ang.ph, spin: (Math.random() < 0.5 ? -1 : 1) * 0.03, dur: 14 + Math.random() * 8, t: 0, lost: 0 };
   }
@@ -254,7 +262,7 @@ function nextShot() {
   _v.copy(P).sub(T);
   const r = _v.length();
   director.log.push(`${state.hours.toFixed(1)} Station ${w.name}`); if (director.log.length > 20) director.log.shift();
-  return { kind: 'station', key: w.name, in: !!w.in, tgt: [T.x, T.y, T.z], get() { return this.tgt; },
+  return { kind: 'station', key: w.name, in: w.in === true ? 2 : w.in || 0, tgt: [T.x, T.y, T.z], get() { return this.tgt; },
     th: Math.atan2(_v.x, _v.z), r, ph: Math.acos(clamp(_v.y / r, -1, 1)), spin: w.in ? 0 : 0.015, dur: w.in ? 12 : 9, t: 0, lost: 0 };
 }
 function directorUpdate(dt) {
@@ -268,16 +276,16 @@ function directorUpdate(dt) {
       const arrived = orbit.target.distanceTo(orbit.goalTarget) < 1.5;
       if (arrived) S.t += dt;
       S.th += S.spin * dt;
-      if (S.kind !== 'station' && (S.chk = (S.chk || 0) - dt) <= 0) {       // ab und zu Sicht prüfen, ggf. Blickwinkel wechseln
+      if (S.kind !== 'station' && !S.in && (S.chk = (S.chk || 0) - dt) <= 0) {       // ab und zu Sicht prüfen, ggf. Blickwinkel wechseln
         S.chk = 1;
         _b.set(orbit.target.x + orbit.r * Math.sin(orbit.phi) * Math.sin(orbit.theta), orbit.target.y + orbit.r * Math.cos(orbit.phi), orbit.target.z + orbit.r * Math.sin(orbit.phi) * Math.cos(orbit.theta));
         if (!lineFree(orbit.target, _b)) { S.lost += 1; const a = freeAngle(orbit.goalTarget, S.r, S.ph); if (a) Object.assign(S, { th: a.th, r: a.r, ph: a.ph }); }
         else S.lost = Math.max(0, S.lost - 1);
       }
     }
-    if (S.t > S.dur || S.lost > 4) S = null;
+    if (S.t > S.dur || S.lost > 4) { S.onEnd?.(); S = null; }
   }
-  if (!S) { S = director.shot = nextShot(); orbit.goalTarget.set(...S.get()); }
+  if (!S) { S = director.shot = director.queue.length ? director.queue.shift() : nextShot(); orbit.goalTarget.set(...(S.get() || S.keep || [orbit.target.x, orbit.target.y, orbit.target.z])); }
   // weite Wege: etwas höher und weiter weg fahren (über Hindernisse, ruhiger Überblick)
   const travel = smoothstep(4, 14, orbit.target.distanceTo(orbit.goalTarget));
   let th = S.th;
@@ -285,30 +293,70 @@ function directorUpdate(dt) {
   while (th - orbit.theta < -Math.PI) th += Math.PI * 2;
   Object.assign(orbit, { gTheta: th, gPhi: lerp(S.ph, Math.min(S.ph, 0.95), travel), gR: lerp(S.r, Math.max(S.r, 14), travel) });
   state.tourCut = S.in ? 1 - smoothstep(0.5, 3, orbit.target.distanceTo(orbit.goalTarget)) : 0;
+  state.tourLevel = S.in || 0;
 }
 window.__director = director;
+
+// ---------- Einstieg: ein Vogel landet auf dem Boden (Großaufnahme), dann Blick auf die ganze Hütte, erst danach Bewohner ----------
+const opening = { bird: null, pose: null };
+function openingStart() {
+  if (!wildlife.spawn('vogel')) return false;
+  const G = wildlife.small[wildlife.small.length - 1];
+  G.stay = 60;                                                // lange genug sitzen bleiben
+  const m = G.list[0];
+  // Landeplatz auf dem Fahrweg vor der Hütte (dort wächst nichts, was der nahen Kamera im Weg stünde)
+  const L = [5.2 + Math.random() * 2, 0, 7.1 + (Math.random() - 0.5) * 0.4];
+  opening.bird = m;
+  wildlife.calmCam = true;                                    // die Großaufnahme verscheucht ihn nicht
+  // schon gelandet: sitzt von Anfang an am Boden (die anderen des Trupps fliegen noch dazu)
+  Object.assign(m, { s: 'ground', delay: 0, u: 1, x: L[0], y: wildlife._env().top(L[0], L[2], 0.95), z: L[2], nextHop: 1.5 });
+  m.root.visible = true; m.flapWings('fold');
+  // Kamera weiter oben auf dem Weg (Osten), Blick den Weg entlang zur Hütte
+  const th = Math.PI / 2 + 0.25;
+  opening.pose = { t: [L[0], m.y + 0.1, L[2]], r: 1.0, th, ph: 1.36 };
+  const P = opening.pose;
+  orbit.target.set(...P.t); orbit.goalTarget.copy(orbit.target);
+  Object.assign(orbit, { r: P.r, gR: P.r, theta: th, gTheta: th, phi: P.ph, gPhi: P.ph });
+  openingShots();
+  return true;
+}
+function openingShots() {
+  const m = opening.bird, P = opening.pose;
+  const birdPos = () => (m.s === 'gone' || m.s === 'out' ? null : [m.x, m.y + 0.12, m.z]);
+  director.queue.push(
+    { kind: 'vogel', key: 'vogel', obj: m, get: birdPos, th: P.th, r: P.r, ph: P.ph, spin: 0.01, dur: 10, t: 0, lost: 0, keep: P.t, low: true, onEnd: () => { wildlife.calmCam = false; } },
+    { kind: 'station', key: 'Hütte ganz', tgt: [0, 1.8, 0.5], get() { return this.tgt; }, th: P.th, r: 23, ph: 1.18, spin: 0.012, dur: 14, t: 0, lost: 0, rRate: 3,
+      onEnd: () => { state.quietUntil = Math.min(state.quietUntil ?? Infinity, elapsed + 4); } });
+  director.shot = null;
+}
 
 function updateCamera(dt, elapsed) {
   const idle = performance.now() - orbit.lastInput > 10000;
   if (state.intro >= 0 && !idle) state.intro = -1;          // Nutzer greift ein: Anflug beenden
-  state.tourCut = 0;
+  state.tourCut = 0; state.tourLevel = 0;
   const auto = state.tour && idle && tourCurves;
   if (auto && state.intro >= 0) {                            // Anflug: von weit oben in die erste Station hineinzoomen (ohne Drehung)
     if (!state.building) state.intro += dt;
     const t = Math.min(1, state.intro / INTRO_SEC), e = t * t * (3 - 2 * t);
-    const pose = tourPose(0);
-    _v.copy(pose.p).sub(pose.t);
-    const r = _v.length(), th = Math.atan2(_v.x, _v.z), ph = Math.acos(clamp(_v.y / r, -1, 1));
+    const O = opening.bird && opening.pose;
+    let r, th, ph;
+    if (O) { ({ r, th, ph } = O); orbit.goalTarget.set(...O.t); }
+    else {
+      const pose = tourPose(0);
+      _v.copy(pose.p).sub(pose.t);
+      r = _v.length(); th = Math.atan2(_v.x, _v.z); ph = Math.acos(clamp(_v.y / r, -1, 1));
+      orbit.goalTarget.copy(pose.t);
+    }
     Object.assign(orbit, { gTheta: th, gPhi: lerp(INTRO_PHI, ph, e), gR: INTRO_R * Math.pow(r / INTRO_R, e) });
-    orbit.goalTarget.copy(pose.t);
-    if (t >= 1) { state.intro = -1; director.station = 1; director.shot = null; }
+    if (t >= 1) { state.intro = -1; director.station = 1; director.shot = null; if (O) openingShots(); }
   } else if (auto && !state.building) directorUpdate(dt);
   if (auto && state.intro < 0) {
     // Regie: weich und mit Höchstgeschwindigkeit (keine schnellen Schwenks)
     const ks = 1 - Math.exp(-dt * 0.6);
     orbit.theta += clamp((orbit.gTheta - orbit.theta) * ks, -0.1 * dt, 0.1 * dt);
     orbit.phi += clamp((orbit.gPhi - orbit.phi) * ks, -0.06 * dt, 0.06 * dt);
-    orbit.r += clamp((orbit.gR - orbit.r) * ks, -1 * dt, 1 * dt);
+    const rRate = director.shot?.rRate || 1;
+    orbit.r += clamp((orbit.gR - orbit.r) * (director.shot?.rRate ? 1 - Math.exp(-dt * 0.9) : ks), -rRate * dt, rRate * dt);
     _a.copy(orbit.goalTarget).sub(orbit.target);
     // zwischen Orten langsam (1,2 m/s); ist die Kamera schon beim Motiv, darf sie ihm folgen (Bewohner gehen 1,25 m/s)
     const d = _a.length(), follow = director.shot && director.shot.kind !== 'station' && d < 6;
@@ -326,20 +374,24 @@ function updateCamera(dt, elapsed) {
     orbit.target.x + orbit.r * sp * Math.sin(orbit.theta),
     orbit.target.y + orbit.r * Math.cos(orbit.phi),
     orbit.target.z + orbit.r * sp * Math.cos(orbit.theta));
-  const gmin = heightAt(camera.position.x, camera.position.z) + 1.0;
+  const gmin = heightAt(camera.position.x, camera.position.z) + (director.shot?.low && state.tour ? 0.3 : 1.0);
   if (camera.position.y < gmin) camera.position.y = gmin;
   camera.lookAt(orbit.target);
   // Dach abnehmen: per Knopf oder an den Innen-Stationen der Kamerafahrt
-  const want = state.inside ? 1 : state.tourCut;
+  // zweistufig: 1 = Dach weg (Dachboden sichtbar), 2 = auch der Dachboden weg
+  const lvl = state.tourLevel || 0, want = Math.max(state.inside >= 1 ? 1 : 0, lvl >= 1 ? state.tourCut : 0);
+  const want2 = Math.max(state.inside >= 2 ? 1 : 0, lvl >= 2 ? state.tourCut : 0);
   state.cut += (want - state.cut) * Math.min(1, dt * 3);
+  state.cut2 += (want2 - state.cut2) * Math.min(1, dt * 3);
   if (roofGroup) roofGroup.visible = state.cut < 0.5;
+  if (atticGroup) atticGroup.visible = state.cut2 < 0.5;
 }
 
 // ---------- Zustand ----------
 const state = {
   hours: 15.6, season: 'winter', paused: false, dayLen: 720, tour: true,
   glow: 0, glowOG: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
-  inside: false, cut: 0, tourT: 0, walk: false,
+  inside: 0, cut: 0, cut2: 0, tourT: 0, walk: false,
 };
 const sound = new Soundscape();
 const HUT_CENTER = new THREE.Vector3(0, 1.5, 0);
@@ -350,13 +402,11 @@ state.moonAge = qs.has('mond') ? ((parseFloat(qs.get('mond')) % 29.53) + 29.53) 
 if (qs.get('season') === 'summer') state.season = 'summer';
 if (qs.has('pause')) state.paused = true;
 if (qs.has('notour')) state.tour = false;
-if (state.tour && !qs.has('view') && !qs.has('nointro')) {
-  state.intro = 0;
-  Object.assign(orbit, { r: INTRO_R, gR: INTRO_R, phi: INTRO_PHI, gPhi: INTRO_PHI });
-}
+// Einstieg ohne Anflug: die Szene beginnt mit der Großaufnahme eines Vogels am Boden (openingStart nach dem Aufbau)
+if (state.tour && !qs.has('view') && !qs.has('nointro')) state.opening = true;
 // Screenshots/Doku: ?hideui, ?inside, ?target=x,y,z
 if (qs.has('hideui')) document.body.classList.add('hideui');
-if (qs.has('inside')) state.inside = true;
+if (qs.has('inside')) state.inside = qs.get('inside') === '1' ? 1 : 2;
 if (qs.has('target')) { const [x, y, z] = qs.get('target').split(',').map(Number); orbit.target.set(x, y, z); orbit.goalTarget.set(x, y, z); }
 if (qs.has('view')) {
   const [th, ph, r] = qs.get('view').split(',').map(Number);
@@ -364,7 +414,7 @@ if (qs.has('view')) {
 }
 
 // ---------- Welt aufbauen ----------
-let worldGroup = null, fx = null, roofGroup = null, hmTex = null, puffSites = [], plantStats = null;
+let worldGroup = null, fx = null, roofGroup = null, atticGroup = null, hmTex = null, puffSites = [], plantStats = null;
 const loading = document.getElementById('loading');
 const loadMsg = document.getElementById('loadmsg');
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -378,7 +428,9 @@ function addGeo(group, res, { cast = true, receive = true, mat = matOpaque, glas
 // ---------- Türen: als eigenes Teil drehbar (Bewohner öffnen sie) ----------
 // Die Voxel des Türblatts werden zum Meshen aus dem Gitter gelöst und danach zurückgelegt: Kollision und Schnee
 // rechnen weiter mit geschlossener Tür.
-const doors = { list: [], open(name, secs = 2.6) { const d = this.list.find((q) => q.name === name); if (d) d.hold = Math.max(d.hold, secs); } };
+// Türen: open() kurz aufhalten (Bewohner gehen durch); stay: bleibt offen (Schopf tagsüber), bis stay wieder false ist
+const doors = { list: [], open(name, secs = 2.6) { const d = this.list.find((q) => q.name === name); if (d) d.hold = Math.max(d.hold, secs); },
+  set(name, on) { const d = this.list.find((q) => q.name === name); if (d) d.stay = on; }, isOpen(name) { const d = this.list.find((q) => q.name === name); return !!d && d.t > 0.5; } };
 function doorPart(grid, { box: [x0, x1, y0, y1, z0, z1], hinge, open }, name, group) {
   const d = new VoxelGrid({ nx: x1 - x0 + 1, ny: y1 - y0 + 1, nz: z1 - z0 + 1, size: grid.size, sy: grid.sy,
     ox: grid.ox + x0 * grid.size, oy: grid.oy + y0 * grid.sy, oz: grid.oz + z0 * grid.size });
@@ -393,20 +445,27 @@ function doorPart(grid, { box: [x0, x1, y0, y1, z0, z1], hinge, open }, name, gr
   pivot.position.set(hinge[0], 0, hinge[1]);
   addGeo(pivot, meshGrid(d, { offset: [-hinge[0], 0, -hinge[1]] }));
   group.add(pivot);
-  doors.list.push({ name, pivot, max: open, ang: 0, hold: 0, pos: [hinge[0], d.oy + 1, hinge[1]] });
-  return { restore: () => { for (const [i, k] of saved) grid.kind[i] = k; } };
+  const entry = { name, pivot, max: open, t: 0, hold: 0, stay: false, pos: [hinge[0], d.oy + 1, hinge[1]] };
+  doors.list.push(entry);
+  const restore = () => { for (const [i, k] of saved) grid.kind[i] = k; };
+  // Kollision folgt dem Zustand (nur wo gewünscht): offen → Flügel aus dem Gitter, zu → wieder hinein
+  entry.solid = (closed) => { for (const [i, k] of saved) grid.kind[i] = closed ? k : 0; };
+  return { restore, entry };
 }
 function updateDoors(dt) {
   for (const d of doors.list) {
     d.hold -= dt;
-    const goal = d.hold > 0 ? d.max : 0, was = d.ang;
+    const goal = d.hold > 0 || d.stay ? 1 : 0, was = d.t, span = Math.abs(d.max);
     if (goal > 0 && was < 0.02 && sound.active) placeSound('door', undefined, ...d.pos);          // knarrt beim Aufgehen
-    d.ang += clamp(goal - d.ang, -dt * 2.2, dt * 1.6);
-    if (goal === 0 && was > 0.02 && d.ang <= 0.02) { d.ang = 0; placeSound('doorclose', undefined, ...d.pos); }   // fällt zu
-    d.pivot.rotation.y = d.ang;
+    d.t += clamp(goal - d.t, -dt * 2.2 / span, dt * 1.6 / span);
+    if (goal === 0 && was > 0.02 && d.t <= 0.02) { d.t = 0; placeSound('doorclose', undefined, ...d.pos); }   // fällt zu
+    d.pivot.rotation.y = d.t * d.max;
+    if (d.solid && (d.t > 0.5) !== d.wasOpen) { d.wasOpen = d.t > 0.5; d.solid(!d.wasOpen); }
   }
 }
 window.__doors = doors;
+const woodpile = { take: () => 0, add: () => 0, left: () => 1 };
+window.__woodpile = woodpile;
 
 async function build(season) {
   state.building = true;
@@ -419,22 +478,45 @@ async function build(season) {
   const hut = buildHut(season);
   doors.list = [];
   const hutDoor = doorPart(hut.grid, hut.door, 'hut', group);
-  addGeo(group, meshGrid(hut.grid, { occluders: [hut.roof] }));
-  hutDoor.restore();
+  addGeo(group, meshGrid(hut.grid, { occluders: [hut.roof, hut.attic] }));
+  hutDoor.restore(); hutDoor.entry.solid = null;
   roofGroup = new THREE.Group();
-  addGeo(roofGroup, meshGrid(hut.roof), { glass: matGlassOG });     // Dachboden: obere Giebelfenster mit eigenem Licht
+  addGeo(roofGroup, meshGrid(hut.roof, { occluders: [hut.attic] }), { glass: matGlassOG });     // Dachboden: obere Giebelfenster mit eigenem Licht
   group.add(roofGroup);
+  atticGroup = new THREE.Group();
+  addGeo(atticGroup, meshGrid(hut.attic));
+  group.add(atticGroup);
 
   await step('Gelände, Bach und Forstweg anlegen …');
   const sites = treeSites();
   window.__sites = sites; window.__h = (x, z) => heightAt(x, z);
   const world = buildWorld(season, sites);
   const outb = [buildShed(season, SHED.c, world.groundAt), buildKlo(season, KLO.c, world.groundAt)];
+  let shedBody = null;
   for (const b of outb) {
-    const dp = b.door ? doorPart(b.grid, b.door, 'klo', group) : null;
-    addGeo(group, meshGrid(b.grid, { occluders: [b.roof] }), { glass: b.candle ? matCandle : matGlass });
+    const name = b.candle ? 'klo' : 'shed';
+    const dp = b.door ? doorPart(b.grid, b.door, name, group) : null;
+    const body = new THREE.Group(); group.add(body);
+    addGeo(body, meshGrid(b.grid, { occluders: [b.roof] }), { glass: b.candle ? matCandle : matGlass });
     if (dp) dp.restore();
+    if (name === 'shed') { shedBody = body; dp.entry.solid = dp.entry.solid; dp.entry.wasOpen = false; }
+    else if (dp) dp.entry.solid = null;
     addGeo(roofGroup, meshGrid(b.roof));
+  }
+  // Brennholzstapel im Schopf: nimmt beim Holzholen ab, wächst beim Hacken wieder (neu meshen, Tür dabei kurz herausnehmen)
+  {
+    const sh = outb[0], pile = sh.pile, sd = doors.list.find((d) => d.name === 'shed');
+    let n = pile.length;                                   // so viele Voxel liegen noch
+    const minN = Math.floor(pile.length * 0.12);
+    const remesh = () => {
+      for (const c of [...shedBody.children]) { shedBody.remove(c); c.geometry?.dispose(); }
+      const closed = sd.t <= 0.5; if (closed) sd.solid(false);       // Flügel ist eigenes Teil
+      addGeo(shedBody, meshGrid(sh.grid, { occluders: [sh.roof] }), { glass: matGlass });
+      if (closed) sd.solid(true);
+    };
+    woodpile.take = (k = 260) => { const m = Math.max(minN, n - k); for (let i = n - 1; i >= m; i--) sh.grid.kind[pile[pile.length - 1 - i][0]] = 0; n = m; remesh(); return n; };
+    woodpile.add = (k = 320) => { const m = Math.min(pile.length, n + k); for (let i = n; i < m; i++) { const [gi, c] = pile[pile.length - 1 - i]; sh.grid.kind[gi] = K.WOOD; sh.grid.col[gi] = c; } n = m; remesh(); return n; };
+    woodpile.left = () => n / pile.length;
   }
   // Schneedecke mit echter Höhe (nur Winter)
   if (season === 'winter') {
@@ -597,7 +679,7 @@ async function build(season) {
   {
     const SOLID = new Set([K.SOLID, K.GROUND, K.ROOF, K.GLASS, K.WOOD, K.ICE]);
     const grids = [{ grid: world.grid, solid: SOLID }, { grid: world.trees, solid: new Set([K.WOOD]) },
-      { grid: hut.grid, solid: SOLID }, { grid: hut.roof, solid: SOLID }];
+      { grid: hut.grid, solid: SOLID }, { grid: hut.roof, solid: SOLID }, { grid: hut.attic, solid: SOLID }];
     for (const b of outb) grids.push({ grid: b.grid, solid: SOLID }, { grid: b.roof, solid: SOLID });
     grids.push({ grid: mid.grid, solid: SOLID });
     const trunks = sites.filter((s) => !nearSet.has(s) && inMid(s.x, s.z, -2))
@@ -669,20 +751,26 @@ async function build(season) {
     // Boden unter der Mitte, höchstens 0,8 m über dem Gelände (Bank, Schopfboden, Schnee). Würde ab der aktuellen
     // Höhe gesucht, stiegen die Figuren Bild für Bild über Tisch, Bank und Wand bis aufs Dach.
     floor: (x, z) => { const g = heightAt(x, z); return walker.floorAt(x, z, g + 0.8, g - 2.5, 0); }, ground: (x, z) => heightAt(x, z),
-    openDoor: (name) => { if (!state.walk) doors.open(name); },          // im Zu-Fuß-Modus sieht man niemanden: Türen bleiben zu
+    openDoor: (name, secs) => { if (!state.walk) doors.open(name, secs); },
+    shedDoor: (open) => doors.set('shed', open), wood: woodpile, logs: { x0: 24, x1: 32, z: 10.6 },          // im Zu-Fuß-Modus sieht man niemanden: Türen bleiben zu
+    // für die Wegplanung gesperrt: fest in Knie- oder Brusthöhe (Hütte, Schopf, Tisch, Stämme), etwas Abstand
+    blocked: (x, z) => { const g = heightAt(x, z); for (const [dx, dz] of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) if (walker._solid(x + dx, g + 0.55, z + dz) || walker._solid(x + dx, g + 1.3, z + dz)) return true; return false; },
     // Bänke an der Hütte (Hüttenvoxel 12,5 cm): Blickrichtung, Sitzplätze, Weg ab der Tür
     benches: [
       { face: [-1, 0], seats: [[-3.75, 0.5], [-3.75, -0.5]], path: [FOOTPATHS[0][0], [-3, 3.4], [-4.15, 2.5]] },        // Westgiebel (real OSO)
       { face: [1, 0], seats: [[3.81, -0.4], [3.81, -1.2]], path: [FOOTPATHS[0][0], [3, 3.4], [4.3, 2.4]] },             // Ostgiebel (real WNW)
       { face: [0, 1], seats: [[1.6, 2.56], [2.3, 2.56]], path: [FOOTPATHS[0][0], [1.2, 3.3]] },                          // vor der Tür (real NNO)
     ],
-    stamp: (x, z) => { if (snowpack.mesh) snowpack.stamp(x, z); } });
+    stamp: (x, z, keep, tread) => { if (snowpack.mesh) snowpack.stamp(x, z, keep, tread); },
+    // Schnee: Höhe abfragen, schaufeln (mit Haufen bzw. Wall), wegnehmen (Topf) – nur im Winter mit Schneedecke
+    snow: { depth: (x, z, r) => (snowpack.mesh ? snowpack.depthAt(x, z, r) : 0), shovel: (...a) => (snowpack.mesh ? snowpack.shovel(...a) : 0), take: (...a) => (snowpack.mesh ? snowpack.take(...a) : 0), add: (...a) => (snowpack.mesh ? snowpack.addAt(...a) : 0) } });
   for (const f of [fx.snow, fx.drift, fx.rain]) f.setHeightmap(hmTex, [-90, -90], 180);
   buildTour();
   console.info(`[karlshuette] Welt gebaut (${season}) in ${(performance.now() - t0).toFixed(0)} ms, Detailwelt ${(tWorld - t0).toFixed(0)} ms, ${treeCount} Instanz-Bäume, ${world.near.length} Detail-Bäume, Unterholz ${plantStats.plants} Pflanzen in ${plantStats.meshes} Varianten`);
   state.season = season;
   loading.classList.remove('show');
   state.building = false;
+  if (state.opening && !opening.bird) openingStart();
   window.__ready = true;
   if (qs.has('walk') && !state.walkDone) { state.walkDone = true; setWalk(true); }
   if (qs.get('wild') && !state.wildDone) { state.wildDone = true; for (const k of qs.get('wild').split(',')) wildlife.spawn(k); }
@@ -780,7 +868,7 @@ function lightPlan(h, winter) {
 }
 window.__lights = () => ({ plan: LP.day, eg: state.glow, og: state.glowOG });
 const FIRE_WIN = { winter: [16.3, 22.5], summer: [20.5, 0.5] }, EMBER_H = 2.5;   // Sommer: Uhrzeit in MESZ
-function fireLife(h, winter) {
+function fireLifeRaw(h, winter) {
   const [a, b] = FIRE_WIN[winter ? 'winter' : 'summer'];
   const L = (b - a + 24) % 24, t = (h - a + 24) % 24;
   if (t < L) {
@@ -794,6 +882,17 @@ function fireLife(h, winter) {
   }
   if (t < L + EMBER_H) { const e = 1 - (t - L) / EMBER_H; return { flame: 0, ember: e * e * (3 - 2 * e), smoke: 0, phase: 'Glut' }; }
   return { flame: 0, ember: 0, smoke: 0, phase: '' };
+}
+// Wetter und Bewohner: bei Unwetter zu Beginn bleibt das Feuer aus; kommt Unwetter, brennt es schneller herunter
+function fireLife(h, winter) {
+  const f = fireLifeRaw(h, winter);
+  if (residents.fireOff) return { flame: 0, ember: 0, smoke: 0, phase: '' };
+  const d = state.fireDamp ?? 1;
+  if (d < 1 && f.flame > 0) {
+    const flame = f.flame * d;
+    return { ...f, flame, smoke: f.smoke * d, phase: flame < 0.06 ? 'Glut' : f.phase === 'lodert' || f.phase === 'brennt an' ? 'brennt herunter' : f.phase };
+  }
+  return f;
 }
 window.__fireLife = fireLife;
 function inRange(h, a, b) { return a <= b ? h >= a && h < b : h >= a || h < b; }
@@ -820,8 +919,9 @@ function loop() {
     walker.update(dt, elapsed);
     orbit.target.copy(walker.intro >= 0 ? camera.position : walker.pos); orbit.target.y += walker.intro >= 0 ? 0 : 1;
     orbit.goalTarget.copy(orbit.target);
-    state.cut += (0 - state.cut) * Math.min(1, dt * 3);
+    state.cut += (0 - state.cut) * Math.min(1, dt * 3); state.cut2 += (0 - state.cut2) * Math.min(1, dt * 3);
     if (roofGroup) roofGroup.visible = state.cut < 0.5;
+    if (atticGroup) atticGroup.visible = state.cut2 < 0.5;
   } else updateCamera(dt, elapsed);
   if (treeLod && elapsed - treeLod.t > 0.5) { treeLod.t = elapsed; updateTreeLod(camera.position); }
   const W = weather.cur;
@@ -853,9 +953,26 @@ function loop() {
   if (!state.building) wildlife.update(dt, elapsed, h, sun.alt, camera.position, state.paused);
   if (!state.building) birds.update(dt, h, sun.alt, W.precip, camera.position);
   if (!state.building) forest.update(dt, elapsed, sun.alt, camera.position, state.paused);
-  if (!state.building) residents.update(dt, dh, h, elapsed, { paused: state.paused, show: !state.walk, sunAlt: sun.alt, winter, dayLen: state.dayLen,
+  // nach dem ersten Laden erst eine Weile niemand zu sehen (?bewohner=sofort zum Testen)
+  if (state.quietUntil === undefined && !state.building) state.quietUntil = qs.get('bewohner') === 'sofort' ? 0 : opening.bird ? Infinity : elapsed + 120 + Math.random() * 60;
+  if (state.quietUntil === Infinity && (!state.tour || state.walk || performance.now() - orbit.lastInput < 10000)) state.quietUntil = elapsed + 90;   // Nutzer übernimmt
+  const quiet = elapsed < (state.quietUntil ?? Infinity);
+  // in den ersten Minuten sicher ein Tier: einmal zufällig 25–70 s nach dem Aufbau (nicht im Zu-Fuß-Modus nötig, schadet aber nicht)
+  if (state.firstAnimal === undefined && !state.building) state.firstAnimal = opening.bird ? 0 : elapsed + 25 + Math.random() * 45;
+  if (state.firstAnimal && elapsed > state.firstAnimal) {
+    const night = h < 7 || h > 18;
+    const kinds = night ? ['reh', 'hirsch', 'fuchs', 'hase', 'fuchs'] : ['reh', 'hirsch', 'fuchs', 'hase', 'vogel', 'bussard'];
+    for (const k of kinds.sort(() => Math.random() - 0.5)) if (wildlife.spawn(k)) { state.firstAnimal = 0; break; }
+    if (state.firstAnimal) state.firstAnimal = elapsed + 10;     // nichts frei: gleich noch einmal
+  }
+  if (!state.building) residents.update(dt, dh, h, elapsed, { paused: state.paused || quiet, show: !state.walk && !quiet, sunAlt: sun.alt, winter, dayLen: state.dayLen,
     fire: fireLife(h, winter), fireWin: FIRE_WIN[winter ? 'winter' : 'summer'], heat: winter ? (inRange(h, 6.5, 10) || inRange(h, 15.5, 22) ? 1 : 0) : (inRange(h, 7, 9) ? 1 : 0),
-    precip: W.precip, wind: weather.speed, cloud: W.cloud, temp: weather.temp, sunDir: sun.dir });
+    precip: W.precip, wind: weather.speed, cloud: W.cloud, temp: weather.temp, sunDir: sun.dir, cut: state.cut, cut2: state.cut2 });
+  {
+    const raw = fireLifeRaw(h, winter);
+    if (!raw.flame) state.fireDamp = 1;
+    else if (W.precip > 0.75 && !state.paused) state.fireDamp = Math.max(0, (state.fireDamp ?? 1) - dt * 0.04);
+  }
   wildlife.people = residents.people();
   const wind = windFx.copy(weather.wind).multiplyScalar(0.12);   // für Rauch und Feuer (gedämpft)
 
@@ -889,7 +1006,7 @@ function loop() {
 
   // Hüttenleben: Licht an, Ofen, Lagerfeuer
   updateHeadlamp(dt, sun.alt, W, W.precip);
-  const lp = lightPlan(h, winter);
+  const lp = residents.env ? residents.lights(h) : lightPlan(h, winter);   // Licht folgt den Bewohnern
   const dark = sun.alt < 4;
   state.glow += ((dark && lp.eg ? 1 : 0) - state.glow) * Math.min(1, dt * 1.5);          // Erdgeschoss
   state.glowOG += ((dark && lp.og ? 1 : 0) - state.glowOG) * Math.min(1, dt * 1.5);      // Dachboden
@@ -905,7 +1022,8 @@ function loop() {
     // Innenlichter: von außen nur durch die Fenster zu ahnen, bei abgenommenem Dach heller
     const inK = 0.35 + 0.65 * state.cut;
     fx.inside[0].intensity = state.glow * 1.4 * flick * inK;
-    fx.inside[1].intensity = heat * 1.6 * (0.8 + 0.2 * Math.sin(elapsed * 7.3)) * inK;
+    const cook = residents.cooking ? 1 : 0;
+    fx.inside[1].intensity = Math.min(1.4, heat + cook * 0.6) * 1.6 * (0.8 + 0.2 * Math.sin(elapsed * 7.3)) * inK;
     fx.inside[2].intensity = (state.glow * 1.1 + 0.6) * state.cut;
     // Dachboden: Lampe (nur bei aufgesetztem Dach, sonst stünde sie frei über dem Erdgeschoss), Lichtkegel aus den Giebelfenstern,
     // Licht durch die Deckenluke: von oben auf Treppe und Boden, von unten in den Dachboden
@@ -916,7 +1034,7 @@ function loop() {
     fx.hatchUp.intensity = state.glow * 1.6 * flick * roofOn;
     fx.fire.update(dt, fireLife(h, winter), elapsed, wind);
     snowpack.heat = fx.fire.flame + fx.fire.ember * 0.3;           // Wärme des Feuers schmilzt Schnee ringsum
-    const smokeRate = (winter ? 3 : 1.2) + state.glow * 3 + (inRange(h, 6.5, 9) ? 2 : 0);
+    const smokeRate = (winter ? 3 : 1.2) + state.glow * 3 + (inRange(h, 6.5, 9) ? 2 : 0) + (residents.cooking ? 2.5 : 0);
     fx.smoke.update(dt, smokeRate, wind);
     // Niederschlag und Wind
     const pLight = clamp(at.hemiI * 0.9 + sunI * 0.08, 0.25, 1.2) + weather.flash;
@@ -950,6 +1068,7 @@ function loop() {
   }
   ui.wx.textContent = `${weather.label(state.season)}${weather.mode === 'auto' ? ' (auto)' : ''} · Wind ${weather.speed.toFixed(0)} m/s`
     + ` · ${Math.round(weather.temp)} °C`
+    + ` · ${moonPhaseName(state.moonAge).name}`
     + ((fl) => (fl.phase ? ` · Lagerfeuer ${fl.phase}` : ''))(fireLife(h, winter))
     + (hydro.level > 0.95 ? ' · Bach führt Hochwasser' : hydro.level > 0.7 ? ' · Bach angeschwollen' : '')
     + (snowpack.mesh && snowpack.meanCm >= 0.5 ? ` · Schnee ${Math.round(snowpack.meanCm)} cm` + (snowpack.state ? ` ${snowpack.state}` : '') + (snowpack.maxCm > snowpack.meanCm * 1.8 + 3 ? ` (Wehen bis ${Math.round(snowpack.maxCm)})` : '') : '')
@@ -959,8 +1078,8 @@ function loop() {
   sunArc.build(state.season);
   sunArc.update(h, sun.alt);
   const mp = moonPhaseName(state.moonAge);
-  ui.phase.textContent = `${fmt(h)} · ${phaseName(h, sun.alt)} · ${mp.sym} ${mp.name}`;
-  ui.phase.title = `Mondalter ${state.moonAge.toFixed(1)} Tage`;
+  ui.phase.textContent = `${fmt(h)} · ${phaseName(h, sun.alt)} ${mp.sym}`;
+  ui.phase.title = `${mp.name} (Mondalter ${state.moonAge.toFixed(1)} Tage)`;
   if (!ui.slider.matches(':active')) ui.slider.value = h;
 
   renderer.render(scene, camera);
@@ -1068,7 +1187,13 @@ syncSound();
   document.getElementById('creditsClose').addEventListener('click', () => { box.hidden = true; });
 }
 toggle('tour', 'tour');
-toggle('inside', 'inside');
+{
+  // Innenraum: aus → Dach weg (Dachboden sichtbar) → auch Dachboden weg → aus
+  const el = document.getElementById('inside');
+  const sync = () => { el.classList.toggle('on', state.inside > 0); el.textContent = ['Innenraum', 'Innen: Dachboden', 'Innen: Erdgeschoss'][state.inside]; };
+  el.addEventListener('click', () => { state.inside = (state.inside + 1) % 3; sync(); });
+  sync();
+}
 // ---------- Zu Fuß (Steuerung wie in Minecraft) ----------
 const walkBtn = document.getElementById('walk');
 function setWalk(on) {
@@ -1078,7 +1203,7 @@ function setWalk(on) {
   walkBtn.classList.toggle('on', on);
   if (on) {
     state.tour = false; document.getElementById('tour').classList.remove('on');
-    if (state.inside) document.getElementById('inside').click();
+    if (state.inside) { state.inside = 2; document.getElementById('inside').click(); }
     state.intro = -1;
     camera.fov = 70; camera.updateProjectionMatrix();
     walker.start();

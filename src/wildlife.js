@@ -514,7 +514,7 @@ class Finch {
       this.x = p[0]; this.y = p[1] + (beat ? 0 : -0.05) + wave; this.z = p[2];
       this.body.rotation.z = near ? 0.6 : clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.6, 0.6);
       if (this.u >= 1) {
-        if (this.s === 'in') { this.s = 'ground'; this.y = env.groundAt(this.x, this.z); this.nextHop = elapsed + 0.4; this.flapWings('fold'); this.body.rotation.z = 0.15; }
+        if (this.s === 'in') { this.s = 'ground'; this.y = env.top ? env.top(this.x, this.z, 0.95) : env.groundAt(this.x, this.z); this.nextHop = elapsed + 0.4; this.flapWings('fold'); this.body.rotation.z = 0.15; }
         else this.s = 'gone';
       }
     } else if (this.s === 'ground') {
@@ -522,7 +522,7 @@ class Finch {
       if (this.hop) {
         const H = this.hop; H.t += dt; const k = Math.min(1, H.t / 0.16);
         this.x = lerp(H.a[0], H.b[0], k); this.z = lerp(H.a[1], H.b[1], k);
-        this.y = env.groundAt(this.x, this.z) + Math.sin(k * Math.PI) * 0.06;
+        this.y = (env.top ? env.top(this.x, this.z, 0.95) : env.groundAt(this.x, this.z)) + Math.sin(k * Math.PI) * 0.06;   // auf dem Schnee
         if (k >= 1) { this.hop = null; if (env.stamp && Math.random() < 0.5) env.stamp(this.x, this.z, 0.85); }
       } else if (elapsed > this.nextHop) {
         const r = Math.random();
@@ -822,7 +822,8 @@ export class Wildlife {
     return best;
   }
   /** Lichtungsbesuch möglich (nie zwei Arten gleichzeitig, Pausen zwischen Besuchen) */
-  canVisit(kind) { return !this.busy && this.cool.any <= 0 && (this.cool[kind] ?? 0) <= 0 && !(BIG.has(kind) && this.people.length); }
+  // Großwild kommt nicht, solange jemand auf der Lichtung ist (Wanderer weit weg, Klo-Gänger am Rand zählen nicht)
+  canVisit(kind) { return !this.busy && this.cool.any <= 0 && (this.cool[kind] ?? 0) <= 0 && !(BIG.has(kind) && this.people.some((p) => Math.hypot(p.x + 4, p.z - 2) < 24)); }
   /** Punkt einige Meter weiter in den Wald hinein (öffentlich für forest.js) */
   deepOf(p, dist) { return this._deep(p, dist); }
 
@@ -1373,6 +1374,7 @@ export class Wildlife {
   update(dt, elapsed, hours, sunAlt, camPos, paused) {
     this.sunAlt = sunAlt;
     if (this.tame) { camPos = FAR; this.people = []; }   // Debug: Kamera und Bewohner verscheuchen nichts
+    else if (this.calmCam) camPos = FAR;                  // Einstieg: Großaufnahme des Vogels
     const twilight = sunAlt > -12 && sunAlt < 10, night = sunAlt < -6, day = sunAlt > 2, dusk = twilight || night;
     const winter = this.season === 'winter', dry = 1 - clamp(this.precip * 1.3, 0, 0.95);
     if (!paused) {

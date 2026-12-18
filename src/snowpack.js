@@ -131,6 +131,7 @@ export class SnowPack {
     this.depth = new Float32Array(N);
     this.nw = new Float32Array(N);       // noch ungesetzter Neuschnee (m)
     this.dirt = new Float32Array(N);     // Verschmutzung 0..1 (Nadeln, Rinde, Staub)
+    this.tread = new Float32Array(N);    // Trittzähler: wo oft gegangen wird, entsteht ein Hohlweg
     this.crust = this.crustVis = this.wetS = 0; this.overCrust = 1;
     this._roofSides(roofOf, heatedRoof);
     // zum Rand der Detailzone hin auslaufen lassen (3 m), damit keine Stufe zum Fernbereich entsteht
@@ -514,11 +515,64 @@ export class SnowPack {
   }
 
   /** Fußabdruck: Schnee an der Stelle festtreten */
-  stamp(x, z, keep = 0.22) {
+  stamp(x, z, keep = 0.22, tread = false) {
     const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);
     if (cx < 0 || cz < 0 || cx >= this.W || cz >= this.H) return;
     const i = cx + this.W * cz;
-    if (this.flag[i] === 1) { this.depth[i] *= keep; if (this.nw[i] > this.depth[i]) this.nw[i] = this.depth[i]; this.texD.needsUpdate = true; }
+    if (this.flag[i] !== 1) return;
+    if (tread) {
+      // jeder weitere Tritt drückt tiefer (bis etwa 5 cm über Grund); oft begangen wird die Spur breiter
+      const t = this.tread[i] = Math.min(12, this.tread[i] + 1);
+      const k = Math.max(0.04, keep * (1 - 0.06 * Math.min(t, 10)));
+      this.depth[i] = Math.max(Math.min(this.depth[i], 0.05), this.depth[i] * k);
+      if (t > 5) for (const j of [i - 1, i + 1, i - this.W, i + this.W]) if (j >= 0 && j < this.N && this.flag[j] === 1) this.depth[j] = Math.max(Math.min(this.depth[j], 0.05), this.depth[j] * (0.92 - 0.02 * (t - 5)));
+    } else this.depth[i] *= keep;
+    if (this.nw[i] > this.depth[i]) this.nw[i] = this.depth[i];
+    this.texD.needsUpdate = true;
+  }
+  _cell(x, z) {
+    const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);
+    return cx < 0 || cz < 0 || cx >= this.W || cz >= this.H ? -1 : cx + this.W * cz;
+  }
+  /** Schneehöhe (m) an der Stelle, Mittel über Radius r */
+  depthAt(x, z, r = 0) {
+    if (!this.depth) return 0;
+    let t = 0, n = 0;
+    for (let dx = -r; dx <= r + 1e-6; dx += CELL) for (let dz = -r; dz <= r + 1e-6; dz += CELL) { const i = this._cell(x + dx, z + dz); if (i >= 0 && this.flag[i] === 1) { t += this.depth[i]; n++; } }
+    return n ? t / n : 0;
+  }
+  /** Schaufeln: im Umkreis r bis auf keep abtragen und die Menge bei (tx, tz) aufhäufen (massenerhaltend); liefert m³ */
+  shovel(x, z, tx, tz, r = 0.38, keep = 0.08, pileR = 0.55) {
+    if (!this.depth) return 0;
+    let vol = 0;
+    for (let dx = -r; dx <= r + 1e-6; dx += CELL) for (let dz = -r; dz <= r + 1e-6; dz += CELL) {
+      if (dx * dx + dz * dz > r * r + 0.01) continue;
+      const i = this._cell(x + dx, z + dz);
+      if (i < 0 || this.flag[i] !== 1 || this.depth[i] <= keep) continue;
+      vol += this.depth[i] - keep; this.depth[i] = keep; if (this.nw[i] > keep) this.nw[i] = keep;
+    }
+    if (vol > 0) this.addAt(tx, tz, vol, pileR);
+    this.texD.needsUpdate = true;
+    return vol * CELL * CELL;
+  }
+  /** Schnee (Höhe·Zellen) um (x, z) verteilen, zur Mitte hin mehr */
+  addAt(x, z, vol, r = 0.55) {
+    const cells = [];
+    for (let dx = -r; dx <= r + 1e-6; dx += CELL) for (let dz = -r; dz <= r + 1e-6; dz += CELL) {
+      const d = Math.hypot(dx, dz); if (d > r + 0.01) continue;
+      const i = this._cell(x + dx, z + dz); if (i >= 0 && this.flag[i] === 1) cells.push([i, 1.2 - d / r]);
+    }
+    const sum = cells.reduce((t, c) => t + c[1], 0) || 1;
+    for (const [i, w] of cells) this.depth[i] = Math.min(1.8, this.depth[i] + vol * w / sum);
+    this.texD.needsUpdate = true;
+  }
+  /** Schnee wegnehmen (Topf füllen): bis zu amount (m Höhe auf einer Zelle) am höchsten Feld im Umkreis */
+  take(x, z, amount = 0.25, r = 0.5) {
+    let best = -1;
+    for (let dx = -r; dx <= r + 1e-6; dx += CELL) for (let dz = -r; dz <= r + 1e-6; dz += CELL) { const i = this._cell(x + dx, z + dz); if (i >= 0 && this.flag[i] === 1 && (best < 0 || this.depth[i] > this.depth[best])) best = i; }
+    if (best < 0) return 0;
+    const t = Math.min(amount, this.depth[best]); this.depth[best] -= t; this.texD.needsUpdate = true;
+    return t;
   }
 
   /**
@@ -528,6 +582,8 @@ export class SnowPack {
     if (!this.mesh) return;
     this.u.uCut.value = cut ? 1 : 0;
     const { N, H, depth, flag, fac, shel } = this, c = wx.cur;
+    // Trittzähler vergessen langsam (ohne Begehen füllt Neuschnee den Hohlweg wieder auf)
+    if (dh > 0 && (this._treadT = (this._treadT || 0) + dh) > 0.25) { const k = Math.exp(-this._treadT * 0.08); for (let i = 0; i < N; i++) if (this.tread[i]) this.tread[i] = this.tread[i] * k < 0.05 ? 0 : this.tread[i] * k; this._treadT = 0; }
     // Windschatten fortlaufend, 32 Zeilen pro Bild
     this._row = ((this._row || 0) + 32) % (H + 32);
     if (this._row < H) this._shelterRows(this._row, Math.min(H, this._row + 32), wx.wind);
@@ -670,5 +726,5 @@ export class SnowPack {
     }
   }
 
-  reset() { if (this.depth) { this.depth.fill(0); this.nw.fill(0); this.dirt.fill(0); } this.crust = this.crustVis = this.wetS = 0; this.overCrust = 1; }
+  reset() { if (this.depth) { this.depth.fill(0); this.nw.fill(0); this.dirt.fill(0); this.tread.fill(0); } this.crust = this.crustVis = this.wetS = 0; this.overCrust = 1; }
 }

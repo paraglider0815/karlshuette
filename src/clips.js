@@ -82,9 +82,28 @@ export const CLIPS = {
  ],
  "stream": [
   {
+   "file": "sounds/stream-wenig.mp3",
+   "gain": 1,
+   "loop": true,
+   "variant": "wenig"
+  },
+  {
+   "file": "sounds/stream-mittel.mp3",
+   "gain": 1,
+   "loop": true,
+   "variant": "mittel"
+  },
+  {
+   "file": "sounds/stream-viel.mp3",
+   "gain": 1,
+   "loop": true,
+   "variant": "viel"
+  },
+  {
    "file": "sounds/stream-1.mp3",
    "gain": 1,
-   "loop": true
+   "loop": true,
+   "variant": "schmelze"
   }
  ],
  "stepsnow": [
@@ -250,8 +269,32 @@ export const CREDITS = [
   "license": "CC BY 4.0"
  },
  {
+  "id": "stream-wenig",
+  "title": "Bach (wenig Wasser)",
+  "file": "Flowing-water-100019.ogg",
+  "url": "https://commons.wikimedia.org/wiki/File:Flowing-water-100019.ogg",
+  "author": "Fg2",
+  "license": "Public domain"
+ },
+ {
+  "id": "stream-mittel",
+  "title": "Bach (mittel)",
+  "file": "2024-07-26 Molln (Oberösterreich) Rinnsal plätschert bei der Wiese im Wasserschutzgebiet Bräugrabenstraße.wav",
+  "url": "https://commons.wikimedia.org/wiki/File:2024-07-26_Molln_(Ober%C3%B6sterreich)_Rinnsal_pl%C3%A4tschert_bei_der_Wiese_im_Wasserschutzgebiet_Br%C3%A4ugrabenstra%C3%9Fe.wav",
+  "author": "DrTrumpet",
+  "license": "CC0"
+ },
+ {
+  "id": "stream-viel",
+  "title": "Bach (viel Wasser)",
+  "file": "Snowmelt flowing into lake at Okanagan Mountain Provincial Park.flac",
+  "url": "https://commons.wikimedia.org/wiki/File:Snowmelt_flowing_into_lake_at_Okanagan_Mountain_Provincial_Park.flac",
+  "author": "Extemporalist",
+  "license": "CC0"
+ },
+ {
   "id": "stream-1",
-  "title": "Bach",
+  "title": "Bach (Schmelzwasser)",
   "file": "2024-07-26 Molln (Oberösterreich) Bachlauf plätschert (Krumme Steyerling bei Piesslingerstraße).wav",
   "url": "https://commons.wikimedia.org/wiki/File:2024-07-26_Molln_(Ober%C3%B6sterreich)_Bachlauf_pl%C3%A4tschert_(Krumme_Steyerling_bei_Piesslingerstra%C3%9Fe).wav",
   "author": "DrTrumpet",

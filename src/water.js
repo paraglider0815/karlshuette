@@ -96,6 +96,7 @@ export class Hydro {
     // Zufluss: Regen und Schmelzwasser; Abfluss mit ca. 3 Szenenstunden Verzögerung
     const rain = c.precip * wx.rainFrac;
     this.store += (rain * 1.0 + melt * 40) * dh;
+    this.melt = (this.melt || 0) + ((melt || 0) - (this.melt || 0)) * Math.min(1, dh * 1.5);   // geglättet, für den Klang (Schmelzwasser)
     this.store -= this.store * Math.min(1, dh / 3);
     const goal = (winter ? 0.3 : 0.42) + 0.95 * (1 - Math.exp(-this.store * 0.55));
     this.level += (goal - this.level) * Math.min(1, dh * 1.5);

@@ -27,11 +27,11 @@ Fenster SHALL nachts warm leuchten; das Licht fällt als nach unten gerichteter 
 - **THEN** leuchten die Fenster, das Dach bleibt dunkel
 
 ### Requirement: Licht in Erdgeschoss und Dachboden getrennt
-Das Licht im Erdgeschoss und im Dachboden SHALL unabhängig voneinander an- und ausgehen, nach einem Tagesplan, der von Tag zu Tag schwankt. Durch die Deckenluke SHALL Licht vom einen ins andere Geschoss fallen.
+Das Licht im Erdgeschoss und im Dachboden SHALL unabhängig voneinander an- und ausgehen. Es SHALL dem folgen, was die Bewohner tun: unten Licht, solange dort jemand wach ist (Kochen, Lesen), oben Licht, wenn der obere Schläfer zu Bett geht oder aufsteht. Wenn beide schlafen, ist es dunkel. Durch die Deckenluke SHALL Licht vom einen ins andere Geschoss fallen.
 
 #### Scenario: Schlafenszeit
-- **WHEN** es abends Schlafenszeit wird
-- **THEN** geht im Dachboden das Licht an (obere Giebelfenster leuchten) und kurz darauf im Erdgeschoss aus
+- **WHEN** der obere Schläfer abends zu Bett geht
+- **THEN** geht im Dachboden das Licht an (obere Giebelfenster leuchten) und nach einer Weile wieder aus
 
 #### Scenario: Licht durch die Luke
 - **WHEN** im Dachboden Licht brennt und die Innenansicht offen ist

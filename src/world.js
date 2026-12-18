@@ -131,9 +131,10 @@ export function terrainH(x, z, detail = 1) {
   // Bäche (nicht unter Durchlässen/Wegen)
   const s = streams.nearest(x, z);
   if (s && !s.line.culvert && !(t && t.d - t.line.w / 2 < 0.8)) {
-    const w = s.line.small ? 0.35 : 0.7;
-    if (s.d < w) h -= s.line.small ? 0.3 : 0.55;
-    else h -= (s.line.small ? 0.12 : 0.25) * (1 - smoothstep(w, w * 2.4, s.d));
+    // Böschungsbach hinter der Hütte: schmales Rinnsal (ca. 35 cm Bett, 15 cm tief)
+    const w = s.line.small ? 0.18 : 0.7;
+    if (s.d < w) h -= s.line.small ? 0.15 : 0.55;
+    else h -= (s.line.small ? 0.05 : 0.25) * (1 - smoothstep(w, w * 2.4, s.d));
   }
   return h;
 }
@@ -584,7 +585,7 @@ export function buildWorld(season, sites) {
       const lo = Math.min(t, T(ix - 1, iz), T(ix + 1, iz), T(ix, iz - 1), T(ix, iz + 1)) - 2;
       const x = g.wx(ix) + S / 2, z = g.wz(iz) + S / 2;
       const tr = trackAt(x, z), st = streamAt(x, z);
-      const bed = st && !st.line.culvert && st.d < (st.line.small ? 0.35 : 0.7) && !(tr && tr.edge < 0.8);
+      const bed = st && !st.line.culvert && st.d < (st.line.small ? 0.18 : 0.7) && !(tr && tr.edge < 0.8);
       for (let y = Math.max(0, lo); y <= t; y++) {
         const depth = t - y;
         let c;
@@ -733,13 +734,6 @@ export function buildWorld(season, sites) {
     for (let h = 0; h < 9; h++) g.set(ix, y + h, iz, K.WOOD, vary(0x6e6152, 0.07, hash3(h, 17, 29)));
     for (let d = -3; d <= 3; d++) if (d) g.set(ix + d, y + 8 - (d < 0 ? 1 : 0), iz, K.SOLID, Math.abs(d) === 3 ? 0xd9a91a : 0xf0c12a);
     g.set(ix, y + 6, iz + 1, K.SOLID, 0xf4f4f0); g.set(ix, y + 5, iz + 1, K.SOLID, 0xc0392b);
-  }
-
-  // --- Hackklotz mit Axt vor dem Schopf ---
-  {
-    const x = SHED.c[0] - 3.4, z = SHED.c[1] - 1.2, ix = IX(x), iz = IZ(z), y = ground(x, z);
-    for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) { g.set(ix + dx, y, iz + dz, K.WOOD, 0x6b5543); g.set(ix + dx, y + 1, iz + dz, K.WOOD, 0xc9a477); }
-    g.set(ix, y + 2, iz, K.SOLID, 0x8d9296); g.set(ix + 1, y + 2, iz, K.WOOD, 0x9c7445); g.set(ix + 2, y + 2, iz, K.WOOD, 0x9c7445);
   }
 
   // --- Nahe Bäume (einzeln) ---
@@ -923,10 +917,11 @@ export function buildWorld(season, sites) {
       const x = g.wx(ix) + S / 2, z = g.wz(iz) + S / 2;
       const st = streamAt(x, z), tr = trackAt(x, z);
       if (st && !st.line.culvert && !(tr && tr.edge < 0.8)) {
-        const w = st.line.small ? 0.35 : 0.7;
-        if (st.d < w + 0.9) {
+        const sm = st.line.small, w = sm ? 0.18 : 0.7;
+        if (st.d < w + (sm ? 0.35 : 0.9)) {
           const tb = clamp(Math.ceil((terrainH(st.px, st.pz) - g.oy) / S) - 1, 1, g.ny - 40);
-          water.push(g.wx(ix), g.wz(iz), g.wy(tb + 2), st.sx, st.sz, st.d < w ? 0 : 1, hash3(ix >> 1, iz >> 1, 6));
+          // Rinnsal: nur wenige Zentimeter Wasser über dem Bett
+          water.push(g.wx(ix), g.wz(iz), sm ? g.wy(tb + 1) + 0.05 : g.wy(tb + 2), st.sx, st.sz, st.d < Math.max(w, S * 0.55) ? 0 : 1, hash3(ix >> 1, iz >> 1, 6));
           continue;
         }
       }
@@ -1032,7 +1027,7 @@ function buildBand(season, { S, SY = S, x0, x1, z0, z1, skip, detail }) {
       const t = T(ix, iz);
       const lo = Math.min(T(ix - 1, iz), T(ix + 1, iz), T(ix, iz - 1), T(ix, iz + 1)) - 1;
       const tr = trackAt(cx, cz), st = streamAt(cx, cz);
-      const bed = st && !st.line.culvert && st.d < (st.line.small ? 0.35 : 0.7) + S * 0.3 && !(tr && tr.edge < 0.8);
+      const bed = st && !st.line.culvert && st.d < (st.line.small ? 0.18 : 0.7) + S * 0.3 && !(tr && tr.edge < 0.8);
       for (let y = Math.max(0, Math.min(lo, t)); y <= t; y++) {
         const r = hash3(ix, iz, y);
         let c;

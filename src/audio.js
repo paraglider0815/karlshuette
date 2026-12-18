@@ -29,7 +29,7 @@ export class Soundscape {
         try {
           const r = await fetch(data[c.file] || c.file);
           const buf = await this.ctx.decodeAudioData(await r.arrayBuffer());
-          if (c.loop) this._startLoop(kind, this._seamless(buf), c.gain ?? 1);
+          if (c.loop) this._startLoop(kind, this._seamless(buf), c.gain ?? 1, c.variant);
           else (this.clipBufs[kind] ||= []).push({ buf, gain: c.gain ?? 1, segs: c.segs });
         } catch (e) { console.warn('[audio] Aufnahme nicht ladbar', c.file, e); }
       })());
@@ -51,11 +51,14 @@ export class Soundscape {
   }
 
   /** Dauerklang als Aufnahme (Bach): läuft ständig, update() blendet zwischen Aufnahme und Synthese um */
-  _startLoop(kind, buf, gain) {
+  // Bach: je Wassermenge eine Aufnahme (wenig, mittel, viel, Schmelzwasser); update() blendet nach Pegel und Schmelze über
+  _startLoop(kind, buf, gain, variant = 'mittel') {
     if (kind !== 'stream') return;
     const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-    src.connect(this.streamRec); src.start(0, Math.random() * buf.duration);
-    this.streamRecGain = gain;
+    const g = this.ctx.createGain(); g.gain.value = 0;
+    src.connect(g).connect(this.streamRec); src.start(0, Math.random() * buf.duration);
+    (this.streamVar ||= {})[variant] = { g, gain };
+    this.streamRecGain = 1;
   }
 
   /** Ruf als Aufnahme abspielen; false, wenn keine vorhanden */
@@ -373,6 +376,16 @@ export class Soundscape {
     this.streamG.gain.setTargetAtTime(0.4 * lvl * (wp.small ? 0.45 : 1) * sv.f / (1 + (sd / (9 * Math.sqrt(lvl))) ** 2), now, T);
     this.streamPan.pan.setTargetAtTime(sv.pan, now, T);
     this.streamRec.gain.setTargetAtTime((this.streamRecGain || 0) * 1.3, now, 0.3);   // halb so laut wie die frühere Synthese (Wunsch 16.12.2026)
+    if (this.streamVar) {
+      const L = s.water ? s.water.level : 0.45, m = s.water ? clamp((s.water.melt || 0) * 400, 0, 1) : 0;
+      const a = sstep(0.27, 0.4, L), b = sstep(0.62, 0.85, L);
+      const w = { wenig: 1 - a, mittel: a * (1 - b), viel: b };
+      for (const k in w) w[k] *= 1 - m;
+      w.schmelze = m;
+      const have = Object.keys(this.streamVar), sum = have.reduce((t, k) => t + (w[k] || 0), 0) || 1;
+      for (const k of have) { const V = this.streamVar[k]; V.g.gain.setTargetAtTime(Math.sqrt((w[k] || 0) / sum) * V.gain, now, 1.5); }
+      this.streamMix = Object.fromEntries(have.map((k) => [k, +((w[k] || 0) / sum).toFixed(2)]));
+    }
 
     // Lagerfeuer
     const fp = new THREE.Vector3(...s.firePos);

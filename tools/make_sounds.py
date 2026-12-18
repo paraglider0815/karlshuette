@@ -87,6 +87,7 @@ def main():
                             str(spec_dir / f'{c["id"]}.png')], check=True)
         entry = {"file": f'sounds/{c["id"]}.mp3', "gain": c.get("gain", 1)}
         if c.get("loop"): entry["loop"] = True
+        if c.get("variant"): entry["variant"] = c["variant"]
         if c.get("split"): entry["segs"] = segments(out)
         clips.setdefault(c["kind"], []).append(entry)
         credits.append(c)

@@ -34,11 +34,15 @@ In der Nähe des Lagerfeuers SHALL Schnee schmelzen und Neuschnee nicht liegen b
 - **THEN** taut der Schnee rund um die Feuerstelle
 
 ### Requirement: Fußspuren
-Entlang der Trampelpfade SHALL ab und zu jemand gehen und Abdrücke hinterlassen, die wieder zuschneien; Tiere und der Spieler hinterlassen ebenfalls Spuren.
+Entlang der Wege der Bewohner SHALL Schritt für Schritt Abdrücke entstehen, die wieder zuschneien; Tiere und der Spieler hinterlassen ebenfalls Spuren. Wo mehrfach gegangen wird, SHALL der Schnee immer weiter festgetreten werden, sodass ein Hohlweg entsteht; Neuschnee füllt ihn langsam wieder.
 
 #### Scenario: Spaziergänger
-- **WHEN** ein Spaziergang stattfindet
+- **WHEN** ein Bewohner durch Schnee geht
 - **THEN** entstehen Schritt für Schritt Abdrücke
+
+#### Scenario: Hohlweg
+- **WHEN** die Bewohner denselben Weg mehrfach gehen
+- **THEN** liegt der Pfad deutlich tiefer als der Schnee daneben
 
 ### Requirement: Dachschnee bis knapp 1 m
 Auf Dächern SHALL Schnee bis ca. 95 cm liegen können; das geheizte Hüttendach taut bei Ofenwärme von unten.

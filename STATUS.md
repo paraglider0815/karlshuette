@@ -1,4 +1,4 @@
-# Karlshütte – Voxel-Szene · Stand 2026-12-16
+# Karlshütte – Voxel-Szene · Stand 2026-12-18
 
 Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mit Tag-Nacht-Zyklus.
 
@@ -160,6 +160,25 @@ Bewohner machen Geräusche, keine Synthese mehr für Rufe mit Aufnahme (Umschalt
     - Geräusch-Ereignisse `stepsnow` (Aufnahme), `step`, `logs`, `scoop`, `chop`, `sizzle`, `door`/`doorclose`;
     - 60 fps, keine Fehler.
   - Nicht angehört: Klang der neuen Geräusche.
+
+## v2.1 (18.12.2026)
+
+Bewohner-Alltag (Schlafen, Kochen, Lesen, Wandern, Holz, Schnee räumen, Unwetter), Innenansicht zweistufig, Vogel-Einstieg, kleinerer Bach mit vier Bachklängen. Change archiviert als `2026-12-18-bewohner-alltag`.
+
+### Einzelheiten
+- Innenleben: Plätze und Innenwege (`IN` in residents.js), Schlafen (fest: 0 Bett EG, 1 Matratze Dachboden), Kochen, Lesen, Strecken; Licht über `residents.lights()`.
+- Innenansicht zweistufig: `hut.attic` eigenes Gitter/`atticGroup`; `state.inside` 0/1/2, `state.cut`/`cut2`; Station „Innen: Dachboden“; Regie zeigt Bewohner drinnen selten.
+- Unwetter (`precip > 0.75`): nur Klo/Holz, Abbruch über `r.trail` zurück, Feuer aus (`residents.fireOff`) bzw. `state.fireDamp`.
+- Feuer: Holz ablegen vor dem Anzünden, Hocker (`r.stool`), Vorlauf des Anzünders größer.
+- Wanderungen zu zweit, 4 Routen (`HIKES`), Ausblenden 70–90 m.
+- Wegplanung `flatterPath` (A*, 0,5 m, Korridor ±8 m, Chaikin-Glättung), gesperrt über `walker._solid`.
+- Schopftür drehbar (`doors.set('shed')`, Kollision nach Zustand), Brennholzstapel `woodpile.take/add` (neu meshen); Hacken mit Rundholz vom Polter; Hackklotz draußen entfernt.
+- Schnee: `snowpack.tread` (Hohlweg), `shovel/addAt/take/depthAt`; Schneehaufen am Eingang (Start mit Haufen), Freischaufeln, Räumen ab 1 m. Achtung: Die Schneedecke ist nur der Neuschnee auf dem fest gebauten Grundschnee.
+- Natürlichere Bewegung (Tempo, Anlaufen, Blick voraus, Hüft-/Schulterschwung, Umschauen).
+- Einstieg: Vogel in Großaufnahme auf dem Fahrweg (`openingStart`), dann „Hütte ganz“, danach Bewohner; sonst Ruhe 2–3 min und sicher ein Tier.
+- Wild: Großwild nur fern, wenn Personen auf der Lichtung (24 m); Bewohner seltener draußen.
+- Mondphase in der Kachel nur Symbol, Name in der Wetterzeile.
+- Böschungsbach schmaler/flacher; Bachklang 4 Aufnahmen (`stream-wenig/mittel/viel`, `stream-1` = Schmelzwasser), Überblendung nach `hydro.level`/`hydro.melt` (nicht angehört).
 
 ## v2.0 (16.12.2026)
 
