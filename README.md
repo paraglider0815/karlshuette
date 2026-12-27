@@ -5,7 +5,7 @@ DISCLAIMER: This is the result of agentic coding (claude)
 
 Animierte 3D-Voxel-Szene der **Karlshütte**, einer Forsthütte im Holzwald bei Bad Rippoldsau-Schapbach im Schwarzwald, für den Browser.
 Hütte, Nebengebäude und Umgebung sind nach eigenen Fotos (2024–2026), OpenStreetMap und einem echten Höhenmodell nachgebaut.
-Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee, eine Klangkulisse und eine Kamerafahrt über alle Highlights.
+Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee, eine Klangkulisse und eine zuschaltbare Kamerafahrt über alle Highlights. Die Szene startet mit festem Blick vom Fahrweg auf Holzschopf und Hütte; die Kamera bewegt sich nur auf Eingabe.
 
 **Live:** https://paraglider0815.github.io/karlshuette/
 
@@ -91,7 +91,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
   - Bei Sonne sitzen sie auf der Bank, die zur Sonne schaut (Westgiebel morgens, Ostgiebel abends).
   - Sie gehen aufs Klo und holen morgens Wasser am Bächlein. Wanderungen machen sie immer zu zweit: talwärts auf dem Fußweg am Klo vorbei oder bergwärts am Schopf vorbei zur Wegkreuzung und dort geradeaus, links oder rechts. Erst etwa 70–90 m von der Hütte verschwinden sie im Wald; die Regie begleitet sie.
   - Wild flieht vor ihnen früher als vor der Kamera (Reh ab etwa 25 m). Großwild kommt nicht auf die Lichtung, solange jemand dort ist (Klogänge am Rand und Wanderer weit weg zählen nicht). Sie sind eher selten draußen, damit man auch Tiere sieht.
-  - **Einstieg:** Die Szene beginnt mit der Großaufnahme eines Vogels auf dem Fahrweg vor der Hütte, dann zoomt die Kamera heraus, bis die ganze Hütte zu sehen ist. Erst danach erscheinen Bewohner (ohne Kamerafahrt erst nach 2–3 Minuten; `?bewohner=sofort` zum Testen).
+  - **Einstieg (nur mit Kamerafahrt, Knopf oder `?tour`):** Die Szene beginnt mit der Großaufnahme eines Vogels auf dem Fahrweg vor der Hütte, dann zoomt die Kamera heraus, bis die ganze Hütte zu sehen ist. Erst danach erscheinen Bewohner (ohne Kamerafahrt erst nach 2–3 Minuten; `?bewohner=sofort` zum Testen).
   - Die Wege laufen in echter Zeit (1,25 m/s). Bei normalem Tempo vergehen dabei mehrere Szenenstunden; der Feuermacher geht deshalb früh genug los.
   - Sie öffnen die Hüttentür (geht nach innen auf) und die Klotür (nach außen) beim Hinaus- und Hineingehen, danach fallen sie hörbar zu. Im Zu-Fuß-Modus bleiben die Türen zu.
   - Konsole: `__res.status()`, `__res.job('holz' | 'hacken' | 'feuer' | 'amfeuer' | 'grillen' | 'klo' | 'wasser' | 'schnee' | 'bank' | 'wandern' | 'wandern:talwärts|geradeaus|links|rechts' | 'räumen' | 'schopfauf' | 'schopfzu')`, `__woodpile.left()`.
@@ -113,7 +113,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 - **Kamera**:
   - Zu Fuß durch die Welt, Steuerung wie in Minecraft.
   - Anflug aus 90 m beim Laden.
-  - Kamerafahrt als Regie: Ist ein Bewohner oder ein Tier zu sehen, fährt die Kamera dorthin, umkreist es langsam und folgt ihm. Sonst fährt sie die 16 Stationen an: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Sie schwenkt und fährt langsam (höchstens etwa 6 °/s und 1,2 m/s) und wählt einen Blickwinkel mit freier Sicht. Konsole: `__director.log`.
+  - Kamerafahrt als Regie (standardmäßig aus): Ist ein Bewohner oder ein Tier zu sehen, fährt die Kamera dorthin, umkreist es langsam und folgt ihm. Sonst fährt sie die 16 Stationen an: Türseite, Holzschopf (auch innen), Holzpolter, Wegkreuzung, Dach mit PV, Böschung, Feuerstelle, Klo (auch innen), drei Innenansichten, Überblick. Sie schwenkt und fährt langsam (höchstens etwa 6 °/s und 1,2 m/s) und wählt einen Blickwinkel mit freier Sicht. Konsole: `__director.log`.
 - **Foto-Diskette** (nur auf einem eigenen Server, und nur wenn dort ein Fotos-ZIP liegt): Download der Fotos vom Hüttenaufenthalt Ende 2026, passwortgeschützt (Python-CGI, scrypt-Hash, kein PHP). Die Fotos liegen nicht im Repo, lokal und auf GitHub Pages gibt es keine Diskette.
 - Die **Versionsnummer** (Datei `VERSION`, dazu das Build-Datum) steht klein unter dem Titel.
 
@@ -134,7 +134,7 @@ Dazu kommen Tag-/Nacht-Zyklus mit echtem Sonnenstand, Wetter mit Wind und Schnee
 Im Panel unten links: Eingeklappt zeigt es nur den **Sonnenbogen**, also die Sonnenhöhe über den Tag mit Horizont, die Sonne zur aktuellen Zeit sowie Auf- und Untergangszeit. Maus darüber oder Tippen auf den Bogen klappt es auf. Aufgeklappt gibt es: Uhrzeit mit Tageszeit, Zeitregler, Tempo (ein Tag dauert 1920, 720 oder 200 s), Wetter, Winter/Sommer, Kamerafahrt, Innenraum, Ton.
 
 **URL-Parameter** zum Testen und für Screenshots:
-`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `notour`, `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`.
+`t=19.5` (Uhrzeit), `season=summer`, `weather=sturm|nieder|nebel|klar|wolkig|gewitter|tau|inversion`, `pause`, `tour` (Kamerafahrt an), `nointro`, `mute`, `view=theta,phi,radius`, `target=x,y,z`, `inside`, `hideui`, `wild=reh,hirsch,hase,maus,fuchs,wolf,vogel,eichhorn,bussard`, `walk`.
 Zum Debuggen gibt es in der Konsole `__state`, `__orbit`, `__weather`, `__snow` (Schneehöhen), `__hydro`, `__ice`, `__wild` (`.encounter('wolf','reh')`, `.tame = true`), `__tour`, `__sound.debug()`, `__fps`, `__birdStatus()` (Vögel: Rufe gesamt/hörbar, nächste Vögel mit Abstand), `__forestStatus()` (Wild im Wald), `__rinfo()` (Dreiecke, Draw-Calls) und `await __shot()` (Bild in voller Auflösung als PNG-Data-URL, für Vorher-nachher-Vergleiche).
 
 ## Starten und bauen

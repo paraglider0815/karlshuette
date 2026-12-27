@@ -1,4 +1,4 @@
-# Karlshütte – Voxel-Szene · Stand 2026-12-18
+# Karlshütte – Voxel-Szene · Stand 2026-12-27
 
 Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mit Tag-Nacht-Zyklus.
 
@@ -15,6 +15,7 @@ Animierte 3D-Voxel-Szene der Karlshütte (Holzwald, Bad Rippoldsau-Schapbach) mi
 - ZIP erzeugen: `python3 export_photos.py` (Standard: alle Fotos des Fotos-Albums „Karlshütte_NovDez_2026“, auch weiter entfernte, ohne Videos, HEIC→JPEG), danach `python3 build.py`.
 - Optional: `--radius 10` (nur Album-Fotos im Umkreis), `--album "" --von JJJJ-MM-TT --bis JJJJ-MM-TT --radius 10` (ohne Album).
 - Stand 2026-12-05: Album mit 138 Fotos (29.11.–02.12.2026, davon 32 am Mummelsee ~19 km entfernt) exportiert → ZIP 810 MB.
+- 2026-12-27: ZIP auf dem Server gelöscht (auf Wunsch); Diskette dort ausgeblendet. Lokale Kopie in `dist/`, wieder hochladen mit dem rsync-Befehl aus DEPLOY.local.md.
 
 ## Aufbau
 - `src/hut.js` – Hütte, Voxel 12,5 cm (Giebel, Fenster, Tür, Schilder, Kamin, Tonnen; Rückseite 2 Fenster; Dach mit Schneefang und 2 PV-Modulen zur Böschung, keine Dachfenster)
@@ -160,6 +161,15 @@ Bewohner machen Geräusche, keine Synthese mehr für Rufe mit Aufnahme (Umschalt
     - Geräusch-Ereignisse `stepsnow` (Aufnahme), `step`, `logs`, `scoop`, `chop`, `sizzle`, `door`/`doorclose`;
     - 60 fps, keine Fehler.
   - Nicht angehört: Klang der neuen Geräusche.
+
+## v2.2 (27.12.2026)
+
+Fester Startblick (Fahrweg → Schopf und Hütte), keine automatische Kamera mehr; Kamerafahrt nur per Knopf oder `?tour`. Change archiviert als `2026-12-27-kamera-start-fest`.
+
+### Einzelheiten
+- Fester Startblick nach Screenshot des Nutzers (Orbit-Ziel 3/2,4/2,2, θ 1,355, φ 1,24, r 26).
+- Kamerafahrt und Vogel-Einstieg standardmäßig aus; Knopf „Kamerafahrt“ oder `?tour` schaltet sie ein (`?notour` entfällt).
+- Geprüft: Kamera steht nach 25 s noch, 60 fps, keine Fehler; `?tour` startet weiter mit dem Vogel.
 
 ## v2.1 (18.12.2026)
 

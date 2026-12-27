@@ -166,7 +166,7 @@ body.hideui #panel, body.hideui .title, body.hideui #floppy, body.hideui #floppy
 <div class="title">
   <h1>Karlshütte</h1>
   <p>Holzwald · Bad Rippoldsau-Schapbach · Schwarzwald</p>
-  <p class="ver" id="ver">v2.1 · 18.12.2026</p>
+  <p class="ver" id="ver">v2.2 · 27.12.2026</p>
 </div>
 <div id="panel">
   <div class="clockrow" title="Sonnenauf- und -untergang">
@@ -317,8 +317,9 @@ const matWater = new THREE.MeshLambertMaterial({ vertexColors: true, transparent
 
 // ---------- Kamera-Steuerung ----------
 const orbit = {
-  target: new THREE.Vector3(-1.5, 1.8, 1.5), goalTarget: new THREE.Vector3(-1.5, 1.8, 1.5),
-  theta: -0.95, phi: 1.3, r: 17, gTheta: -0.95, gPhi: 1.3, gR: 17,
+  // fester Startblick: vom Fahrweg oberhalb des Holzschopfs auf die Hütte, Schopf links im Vordergrund
+  target: new THREE.Vector3(3, 2.4, 2.2), goalTarget: new THREE.Vector3(3, 2.4, 2.2),
+  theta: 1.355, phi: 1.24, r: 26, gTheta: 1.355, gPhi: 1.24, gR: 26,
   drag: null, lastInput: -1e9, pointers: new Map(), pinch: 0,
 };
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -624,7 +625,7 @@ function updateCamera(dt, elapsed) {
 
 // ---------- Zustand ----------
 const state = {
-  hours: 15.6, season: 'winter', paused: false, dayLen: 720, tour: true,
+  hours: 15.6, season: 'winter', paused: false, dayLen: 720, tour: false,
   glow: 0, glowOG: 0, building: false, intro: -1, sound: true, firePos: [0, 0, 0],
   inside: 0, cut: 0, cut2: 0, tourT: 0, walk: false,
 };
@@ -636,8 +637,8 @@ if (qs.has('t')) state.hours = parseFloat(qs.get('t'));
 state.moonAge = qs.has('mond') ? ((parseFloat(qs.get('mond')) % 29.53) + 29.53) % 29.53 : moonAgeAt();
 if (qs.get('season') === 'summer') state.season = 'summer';
 if (qs.has('pause')) state.paused = true;
-if (qs.has('notour')) state.tour = false;
-// Einstieg ohne Anflug: die Szene beginnt mit der Großaufnahme eines Vogels am Boden (openingStart nach dem Aufbau)
+// Kamerafahrt nur auf Wunsch (Knopf oder ?tour); dann beginnt die Szene mit der Großaufnahme eines Vogels am Boden
+if (qs.has('tour')) state.tour = true;
 if (state.tour && !qs.has('view') && !qs.has('nointro')) state.opening = true;
 // Screenshots/Doku: ?hideui, ?inside, ?target=x,y,z
 if (qs.has('hideui')) document.body.classList.add('hideui');
